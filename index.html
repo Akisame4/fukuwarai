@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>福笑い</title>
+<style>
+  :root {
+    --red: #b7282e;
+    --gold: #c9a44c;
+    --ink: #2b2b2b;
+    --paper: #f7f3ea;
+    --line: #ddd3bf;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink);
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif; }
+  button { font: inherit; cursor: pointer; }
+  .screen { display: none; max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; }
+  .screen.active { display: block; }
+
+  /* タイトル */
+  h1 { margin: 8px 0 4px; font-size: 44px; letter-spacing: .3em; text-align: center; color: var(--red); }
+  .sub { text-align: center; margin: 0 0 20px; color: #6b6257; font-size: 14px; }
+  .privacy { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 10px 14px;
+    font-size: 13px; line-height: 1.6; color: #5a5249; margin-bottom: 20px; }
+  .privacy b { color: var(--red); }
+  h2 { font-size: 18px; border-left: 4px solid var(--red); padding-left: 8px; margin: 24px 0 12px; }
+  .btn { display: inline-block; border: 1px solid var(--ink); background: #fff; color: var(--ink);
+    border-radius: 6px; padding: 10px 18px; margin: 0 8px 8px 0; }
+  .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn:hover { filter: brightness(.95); }
+  .samples { display: flex; flex-wrap: wrap; gap: 12px; }
+  .sample { width: 140px; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px;
+    text-align: center; font-size: 13px; }
+  .sample:hover { border-color: var(--gold); }
+  .sample .thumb { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-radius: 4px; background: #eee; }
+  .sample .dummy { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+    border: 2px dashed #bbb; border-radius: 4px; color: #999; font-size: 12px; line-height: 1.5; }
+  .sample.missing { cursor: default; opacity: .8; }
+
+  /* 読み込み中 */
+  #loading { text-align: center; padding-top: 80px; }
+  .spinner { width: 40px; height: 40px; margin: 0 auto 16px; border: 4px solid var(--line);
+    border-top-color: var(--red); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* エラー */
+  .error { color: var(--red); background: #fff; border: 1px solid var(--red); border-radius: 6px;
+    padding: 10px 14px; margin: 12px 0; display: none; }
+  .error.show { display: block; }
+
+  /* 切り出し確認 */
+  .row { display: flex; flex-wrap: wrap; gap: 16px; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .panel h3 { margin: 0 0 8px; font-size: 14px; }
+  .faceview { position: relative; width: 240px; }
+  .faceview img.full { width: 100%; display: block; }
+  .checker { background-color: #e8e2d6;
+    background-image: linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%),
+                      linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+  .faceview .placed { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .part { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 12px; }
+  .part .imgbox { height: 90px; display: flex; align-items: center; justify-content: center; border-radius: 4px; margin-bottom: 6px; }
+  .part .imgbox img { max-width: 100%; max-height: 100%; }
+  .part .name { font-weight: bold; font-size: 14px; margin-bottom: 2px; }
+  .part .meta { font-family: monospace; color: #6b6257; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<!-- タイトル / 写真選択 -->
+<section id="title" class="screen active">
+  <h1>福笑い</h1>
+  <p class="sub">写真の顔をバラバラにして、並べ直そう</p>
+  <div class="privacy">
+    <b>写真は外部に送信しません。</b>顔の検出とパーツの切り出しは、すべてこの端末のブラウザ内で行います。
+  </div>
+
+  <h2>自分の写真を使う</h2>
+  <label class="btn primary">写真を選ぶ<input id="fileInput" type="file" accept="image/*" hidden></label>
+  <label class="btn">カメラで撮る<input id="cameraInput" type="file" accept="image/*" capture="user" hidden></label>
+
+  <h2>サンプル写真</h2>
+  <div id="samples" class="samples"></div>
+
+  <div id="titleError" class="error"></div>
+</section>
+
+<!-- 処理中 -->
+<section id="loading" class="screen">
+  <div class="spinner"></div>
+  <div id="loadingMsg">準備中…</div>
+</section>
+
+<!-- 切り出し結果の確認(フェーズ1) -->
+<section id="check" class="screen">
+  <button class="btn" id="backBtn">← 写真選択へ</button>
+  <h2>切り出し結果</h2>
+  <div class="row">
+    <div class="panel">
+      <h3>元の写真(顔の範囲)</h3>
+      <div class="faceview"><img id="chkPhoto" class="full" alt=""></div>
+    </div>
+    <div class="panel">
+      <h3>輪郭(のっぺらぼう)</h3>
+      <div class="faceview checker"><img id="chkBase" class="full" alt=""></div>
+    </div>
+    <!-- [TEST] 正解位置にパーツを戻して、座標が合っているか確かめる表示 -->
+    <div class="panel">
+      <h3>正解位置に戻した状態</h3>
+      <div class="faceview checker" id="chkAssembled"></div>
+    </div>
+  </div>
+  <h2>パーツ</h2>
+  <div id="chkParts" class="parts"></div>
+</section>
+
+<script type="module">
+// ===== 外部ライブラリ(CLAUDE.md に記録済み) =====
+const MP_VERSION = '1.3.0';
+const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+// ===== サンプル写真(assets/faces/ に置いたもの) =====
+const SAMPLE_FACES = [
+  { src: 'assets/faces/sample1.png', label: 'サンプル1' },
+];
+
+// ===== 切り出し設定 =====
+const CONFIG = {
+  workFacePx: 480,   // 処理用に顔の幅をこのピクセル数へ拡大縮小する
+  featherRatio: 0.012, // パーツの縁のぼかし(顔の幅に対する割合)
+};
+
+// ランドマーク番号(MediaPipe Face Mesh 468点)。左右は「写っている本人から見た」左右
+const IDX = {
+  faceOval: [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+             152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109],
+  rightBrow: [46, 53, 52, 65, 55, 70, 63, 105, 66, 107],
+  leftBrow:  [276, 283, 282, 295, 285, 300, 293, 334, 296, 336],
+  rightEye:  [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+  leftEye:   [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466],
+  nose:      [168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 98, 97, 326, 327, 64, 294, 48, 278, 115, 344,
+              129, 358, 49, 279, 102, 331, 219, 439, 218, 438, 237, 457, 44, 274, 45, 275, 220, 440],
+  mouth:     [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185],
+};
+
+// 基本の6パーツ。pad = 多角形を外側に広げる量(顔の幅に対する割合)
+const PART_DEFS = [
+  { id: 'rightBrow', name: '右眉', pad: 0.025 },
+  { id: 'leftBrow',  name: '左眉', pad: 0.025 },
+  { id: 'rightEye',  name: '右目', pad: 0.04 },
+  { id: 'leftEye',   name: '左目', pad: 0.04 },
+  { id: 'nose',      name: '鼻',   pad: 0.025 },
+  { id: 'mouth',     name: '口',   pad: 0.035 },
+];
+
+// ===== 画面切り替え =====
+const $ = (id) => document.getElementById(id);
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  window.scrollTo(0, 0);
+}
+function showTitleError(msg) {
+  const e = $('titleError');
+  e.textContent = msg;
+  e.classList.toggle('show', !!msg);
+}
+
+// ===== MediaPipe 読み込み(初回だけ) =====
+let landmarkerPromise = null;
+function getLandmarker() {
+  if (!landmarkerPromise) {
+    landmarkerPromise = (async () => {
+      const { FilesetResolver, FaceLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
+      const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+      return FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
+        runningMode: 'IMAGE',
+        numFaces: 5,
+      });
+    })();
+    landmarkerPromise.catch(() => { landmarkerPromise = null; });
+  }
+  return landmarkerPromise;
+}
+
+// ===== 幾何ユーティリティ =====
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [], upper = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+function centroid(poly) {
+  let x = 0, y = 0;
+  for (const q of poly) { x += q.x; y += q.y; }
+  return { x: x / poly.length, y: y / poly.length };
+}
+// 重心から外側へ一律 d ピクセル広げる
+function expand(poly, d) {
+  const c = centroid(poly);
+  return poly.map(q => {
+    const dx = q.x - c.x, dy = q.y - c.y, len = Math.hypot(dx, dy) || 1;
+    return { x: q.x + dx / len * d, y: q.y + dy / len * d };
+  });
+}
+function bbox(poly) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of poly) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+function tracePath(ctx, poly, ox = 0, oy = 0) {
+  ctx.beginPath();
+  poly.forEach((q, i) => i ? ctx.lineTo(q.x + ox, q.y + oy) : ctx.moveTo(q.x + ox, q.y + oy));
+  ctx.closePath();
+}
+// 縁をぼかした塗りつぶし(ctx.filter が使えない Safari でも動くよう、影のぼかしを利用)
+function featherFill(ctx, poly, blur, color) {
+  const OFF = 20000;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+  ctx.shadowOffsetX = OFF;
+  ctx.fillStyle = color;
+  tracePath(ctx, poly, -OFF, 0);
+  ctx.fill();
+  ctx.restore();
+}
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+// ===== 写真 → パーツ・輪郭 =====
+async function processFace(img) {
+  const landmarker = await getLandmarker();
+  $('loadingMsg').textContent = '顔を探しています…';
+  await new Promise(r => setTimeout(r, 30));
+
+  const result = landmarker.detect(img);
+  const faces = result.faceLandmarks || [];
+  if (!faces.length) throw new Error('NO_FACE');
+
+  const W = img.naturalWidth, H = img.naturalHeight;
+  // 顔が複数あれば、輪郭の矩形が一番大きい顔を使う
+  let best = null;
+  for (const lm of faces) {
+    const pts = lm.map(p => ({ x: p.x * W, y: p.y * H }));
+    const b = bbox(IDX.faceOval.map(i => pts[i]));
+    if (!best || b.w * b.h > best.box.w * best.box.h) best = { pts, box: b };
+  }
+
+  $('loadingMsg').textContent = 'パーツを切り出しています…';
+  await new Promise(r => setTimeout(r, 30));
+
+  // 処理用キャンバス: 顔の輪郭の矩形+余白を、顔の幅が workFacePx になるよう拡大縮小
+  const face = best.box;
+  const s = CONFIG.workFacePx / face.w;
+  const margin = face.w * 0.15;
+  const src = { x: face.x - margin, y: face.y - margin, w: face.w + margin * 2, h: face.h + margin * 2 };
+  const work = makeCanvas(src.w * s, src.h * s);
+  const wctx = work.getContext('2d');
+  wctx.imageSmoothingQuality = 'high';
+  wctx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, work.width, work.height);
+  const toWork = (q) => ({ x: (q.x - src.x) * s, y: (q.y - src.y) * s });
+  const P = best.pts.map(toWork);
+  const faceW = face.w * s, faceH = face.h * s;
+  const fx = margin * s, fy = margin * s; // 処理用キャンバス上での顔矩形の左上
+  // 正規化座標: 顔の輪郭の矩形の左上が原点、顔の幅が 1
+  const norm = (x, y) => ({ x: (x - fx) / faceW, y: (y - fy) / faceW });
+  const feather = Math.max(2, faceW * CONFIG.featherRatio);
+
+  // --- パーツ ---
+  const parts = [];
+  const partPolys = [];
+  for (const def of PART_DEFS) {
+    const hull = convexHull(IDX[def.id].map(i => P[i]));
+    const poly = expand(hull, def.pad * faceW);
+    partPolys.push(poly);
+    const b = bbox(poly);
+    const m = Math.ceil(feather * 1.5);
+    const c = makeCanvas(b.w + m * 2, b.h + m * 2);
+    const ctx = c.getContext('2d');
+    const ox = -b.x + m, oy = -b.y + m;
+    featherFill(ctx, poly.map(q => ({ x: q.x + ox, y: q.y + oy })), feather, '#000');
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.drawImage(work, ox, oy);
+    const center = norm(b.x - m + c.width / 2, b.y - m + c.height / 2);
+    parts.push({
+      id: def.id, name: def.name, url: c.toDataURL('image/png'),
+      cx: center.x, cy: center.y, w: c.width / faceW, h: c.height / faceW,
+    });
+  }
+
+  // --- 輪郭(のっぺらぼう) ---
+  const oval = IDX.faceOval.map(i => P[i]);
+  const base = makeCanvas(faceW, faceH);
+  const bctx = base.getContext('2d');
+  bctx.drawImage(work, -fx, -fy);
+  const ovalLocal = oval.map(q => ({ x: q.x - fx, y: q.y - fy }));
+  const pix = bctx.getImageData(0, 0, base.width, base.height).data;
+
+  // 判定用マスク: 顔の楕円の内側
+  const ovalMask = makeCanvas(base.width, base.height);
+  const omctx = ovalMask.getContext('2d');
+  omctx.fillStyle = '#000';
+  tracePath(omctx, ovalLocal); omctx.fill();
+  // パーツが占める範囲(周囲の肌色を取るときに除外する)
+  const allPartsMask = makeCanvas(base.width, base.height);
+  const apctx = allPartsMask.getContext('2d');
+  apctx.fillStyle = '#000';
+  for (const poly of partPolys) { tracePath(apctx, poly, -fx, -fy); apctx.fill(); }
+  const ovalA = omctx.getImageData(0, 0, base.width, base.height).data;
+  const partsA = apctx.getImageData(0, 0, base.width, base.height).data;
+
+  for (const poly of partPolys) {
+    // パーツの周囲のリングから平均色を取る(暗い眼鏡のフチなどを除くため、明るさ中央60%だけ平均)
+    const ringOuter = expand(poly, faceW * 0.04);
+    const ring = makeCanvas(base.width, base.height);
+    const rctx = ring.getContext('2d');
+    rctx.fillStyle = '#000';
+    tracePath(rctx, ringOuter, -fx, -fy); rctx.fill();
+    const ringA = rctx.getImageData(0, 0, base.width, base.height).data;
+    const samples = [];
+    for (let i = 3; i < ringA.length; i += 4) {
+      if (ringA[i] > 128 && ovalA[i] > 128 && partsA[i] < 128) {
+        const r = pix[i - 3], g = pix[i - 2], bl = pix[i - 1];
+        samples.push([r, g, bl, r * 0.299 + g * 0.587 + bl * 0.114]);
+      }
+    }
+    let color = '#d8b8a0';
+    if (samples.length) {
+      samples.sort((a, b) => a[3] - b[3]);
+      const lo = Math.floor(samples.length * 0.2), hi = Math.max(lo + 1, Math.ceil(samples.length * 0.8));
+      let r = 0, g = 0, bl = 0;
+      for (let i = lo; i < hi; i++) { r += samples[i][0]; g += samples[i][1]; bl += samples[i][2]; }
+      const n = hi - lo;
+      color = `rgb(${Math.round(r / n)},${Math.round(g / n)},${Math.round(bl / n)})`;
+    }
+    const local = poly.map(q => ({ x: q.x - fx, y: q.y - fy }));
+    // ぼかしを強めにして2回重ね、境目をなじませる
+    featherFill(bctx, expand(local, feather), feather * 3, color);
+    featherFill(bctx, local, feather, color);
+  }
+  // 顔の楕円の外側を消す
+  // (影ぼかしは destination-in と組み合わせられないので、別キャンバスにマスクを作ってから重ねる)
+  const ovalSoft = makeCanvas(base.width, base.height);
+  featherFill(ovalSoft.getContext('2d'), ovalLocal, Math.max(1.5, feather * 0.5), '#000');
+  bctx.globalCompositeOperation = 'destination-in';
+  bctx.drawImage(ovalSoft, 0, 0);
+  bctx.globalCompositeOperation = 'source-over';
+
+  // 比較用: 元写真の同じ範囲
+  const photo = makeCanvas(faceW, faceH);
+  photo.getContext('2d').drawImage(work, -fx, -fy);
+
+  return {
+    parts,
+    base: { url: base.toDataURL('image/png'), w: 1, h: faceH / faceW },
+    photoUrl: photo.toDataURL('image/png'),
+  };
+}
+
+// ===== 画像の読み込み =====
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('LOAD_FAIL'));
+    img.src = src;
+  });
+}
+
+let current = null; // 切り出し結果
+
+async function startWithImage(src) {
+  showTitleError('');
+  show('loading');
+  $('loadingMsg').textContent = '顔認識の準備中…(初回は少し時間がかかります)';
+  try {
+    const img = await loadImage(src);
+    current = await processFace(img);
+    renderCheck(current);
+    show('check');
+  } catch (e) {
+    console.error(e);
+    let msg = '写真の処理に失敗しました。別の写真を試してください。';
+    if (e.message === 'NO_FACE') msg = '顔が見つかりませんでした。別の写真を試してください';
+    else if (e.message === 'LOAD_FAIL') msg = '写真を読み込めませんでした。';
+    else if (e.name === 'SecurityError') msg = 'サンプル写真を使うには、ファイルを直接開かずローカルサーバー経由で開いてください。';
+    showTitleError(msg);
+    show('title');
+  }
+}
+
+function onFile(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  startWithImage(URL.createObjectURL(file));
+}
+$('fileInput').addEventListener('change', onFile);
+$('cameraInput').addEventListener('change', onFile);
+$('backBtn').addEventListener('click', () => show('title'));
+
+// サンプル一覧(ファイルが無いときはダミー枠)
+for (const s of SAMPLE_FACES) {
+  const el = document.createElement('div');
+  el.className = 'sample';
+  const img = document.createElement('img');
+  img.className = 'thumb';
+  img.alt = s.label;
+  img.src = s.src;
+  const label = document.createElement('div');
+  label.textContent = s.label;
+  el.append(img, label);
+  img.onerror = () => {
+    el.classList.add('missing');
+    const d = document.createElement('div');
+    d.className = 'dummy';
+    d.innerHTML = '画像がありません<br>' + s.src.split('/').pop();
+    img.replaceWith(d);
+  };
+  el.addEventListener('click', () => { if (!el.classList.contains('missing')) startWithImage(s.src); });
+  $('samples').append(el);
+}
+
+// ===== 切り出し結果の表示 =====
+function renderCheck(r) {
+  $('chkPhoto').src = r.photoUrl;
+  $('chkBase').src = r.base.url;
+
+  // [TEST] 正解位置にパーツを並べる
+  const asm = $('chkAssembled');
+  asm.innerHTML = '';
+  asm.style.height = (240 * r.base.h) + 'px';
+  const baseImg = document.createElement('img');
+  baseImg.className = 'full';
+  baseImg.src = r.base.url;
+  asm.append(baseImg);
+  for (const p of r.parts) {
+    const im = document.createElement('img');
+    im.className = 'placed';
+    im.src = p.url;
+    im.style.left = (p.cx * 100) + '%';
+    im.style.top = (p.cy / r.base.h * 100) + '%';
+    im.style.width = (p.w * 100) + '%';
+    asm.append(im);
+  }
+
+  const list = $('chkParts');
+  list.innerHTML = '';
+  for (const p of r.parts) {
+    const el = document.createElement('div');
+    el.className = 'part';
+    el.innerHTML = `<div class="imgbox checker"><img src="${p.url}" alt=""></div>
+      <div class="name">${p.name}</div>
+      <div class="meta">中心 (${p.cx.toFixed(3)}, ${p.cy.toFixed(3)})<br>幅 ${p.w.toFixed(3)} 高 ${p.h.toFixed(3)}</div>`;
+    list.append(el);
+  }
+}
+</script>
+</body>
+</html>

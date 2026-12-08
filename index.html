@@ -13,9 +13,11 @@
     --line: #ddd3bf;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; background: var(--paper); color: var(--ink);
     font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif; }
   button { font: inherit; cursor: pointer; }
+  img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .screen { display: none; max-width: 960px; margin: 0 auto; padding: 20px 16px 40px; }
   .screen.active { display: block; }
 
@@ -30,9 +32,17 @@
     border-radius: 6px; padding: 10px 18px; margin: 0 8px 8px 0; }
   .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
   .btn:hover { filter: brightness(.95); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .stagebtn { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 10px 12px; }
+  .stagebtn .no { font-size: 12px; color: #8a7f70; }
+  .stagebtn .nm { font-size: 16px; font-weight: bold; margin: 2px 0; }
+  .stagebtn .best { font-size: 12px; color: #8a7f70; }
+  .stagebtn.sel { border: 2px solid var(--red); padding: 9px 11px; background: #fff8f4; }
+  .stagebtn.sel .no { color: var(--red); }
   .samples { display: flex; flex-wrap: wrap; gap: 12px; }
   .sample { width: 140px; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px;
-    text-align: center; font-size: 13px; }
+    text-align: center; font-size: 13px; cursor: pointer; }
   .sample:hover { border-color: var(--gold); }
   .sample .thumb { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-radius: 4px; background: #eee; }
   .sample .dummy { width: 100%; aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
@@ -50,17 +60,73 @@
     padding: 10px 14px; margin: 12px 0; display: none; }
   .error.show { display: block; }
 
-  /* 切り出し確認 */
+  .checker { background-color: #e8e2d6;
+    background-image: linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%),
+                      linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+
+  /* ゲーム画面 */
+  #game { max-width: none; padding: 0; height: 100vh; height: 100dvh; overflow: hidden; }
+  #game.active { display: flex; flex-direction: column; }
+  .topbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line);
+    background: #fff; flex-wrap: wrap; }
+  .topbar .stg { font-weight: bold; color: var(--red); }
+  .topbar .rest { font-size: 14px; color: #5a5249; }
+  .topbar .sp { flex: 1; }
+  .topbar .btn { margin: 0; padding: 6px 14px; }
+  .field { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+  .field.wide { flex-direction: row; align-items: center; justify-content: center; }
+  #board { position: relative; flex: none; touch-action: none; }
+  #board.plain { border: 2px dashed #c9bfae; background: #fbf9f4; }
+  #board .baseimg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #board .placed { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+  #board .placed.pita { animation: pita .35s ease-out; }
+  @keyframes pita {
+    0% { transform: translate(-50%, -50%) scale(1.15); }
+    60% { transform: translate(-50%, -50%) scale(.95); }
+    100% { transform: translate(-50%, -50%) scale(1); }
+  }
+  #board .ring { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%;
+    border: 3px solid var(--gold); pointer-events: none; animation: ring .45s ease-out forwards; }
+  @keyframes ring { from { transform: scale(.5); opacity: 1; } to { transform: scale(5); opacity: 0; } }
+  #board .answer { position: absolute; transform: translate(-50%, -50%); opacity: .45; pointer-events: none; outline: 1px dashed #00f; }
+  #tray { touch-action: none; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; align-content: center;
+    justify-content: center; gap: 10px; background: #efe8da; border-radius: 10px; padding: 10px; }
+  #tray .tp { display: block; cursor: grab; touch-action: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
+  .ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%);
+    filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: rgba(43,43,43,.92);
+    color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+
+  /* 結果画面 */
+  .result-head { text-align: center; }
+  .result-head .score { font-size: 56px; font-weight: bold; color: var(--red); line-height: 1.1; }
+  .result-head .score small { font-size: 20px; }
+  .result-head .rank { font-size: 26px; font-weight: bold; margin: 4px 0; }
+  .result-head .bestinfo { font-size: 13px; color: #8a7f70; min-height: 1.4em; }
+  .result-head .bestinfo.new { color: var(--gold); font-weight: bold; font-size: 15px; }
+  .cmp { display: flex; justify-content: center; gap: 12px; margin: 16px 0 6px; flex-wrap: wrap; }
+  .cmp .box { width: min(300px, 44vw); }
+  .cmp .box .lbl { text-align: center; font-size: 13px; margin-bottom: 4px; }
+  .face { position: relative; width: 100%; background: #fbf9f4; }
+  .face img.full { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .face .placed { position: absolute; transform: translate(-50%, -50%); }
+  .face .overlay { pointer-events: none; }
+  .slider { text-align: center; font-size: 13px; }
+  .slider input { width: min(300px, 80vw); vertical-align: middle; }
+  .scorelist { max-width: 360px; margin: 12px auto; border-collapse: collapse; width: 100%; font-size: 15px; }
+  .scorelist td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  .scorelist td.pt { text-align: right; font-weight: bold; }
+  .scorelist .fake { color: var(--red); font-size: 12px; margin-left: 6px; }
+  .result-btns { text-align: center; margin-top: 16px; }
+
+  /* [TEST] 切り出し確認 */
   .row { display: flex; flex-wrap: wrap; gap: 16px; }
   .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
   .panel h3 { margin: 0 0 8px; font-size: 14px; }
   .faceview { position: relative; width: 240px; }
   .faceview img.full { width: 100%; display: block; }
-  .checker { background-color: #e8e2d6;
-    background-image: linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%),
-                      linear-gradient(45deg, #d9d2c3 25%, transparent 25%, transparent 75%, #d9d2c3 75%);
-    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
-  .faceview .placed { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
   .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
   .part { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 12px; }
   .part .imgbox { height: 90px; display: flex; align-items: center; justify-content: center; border-radius: 4px; margin-bottom: 6px; }
@@ -79,11 +145,13 @@
     <b>写真は外部に送信しません。</b>顔の検出とパーツの切り出しは、すべてこの端末のブラウザ内で行います。
   </div>
 
-  <h2>自分の写真を使う</h2>
+  <h2>ステージを選ぶ</h2>
+  <div id="stages" class="stages"></div>
+
+  <h2>写真を選んでスタート</h2>
   <label class="btn primary">写真を選ぶ<input id="fileInput" type="file" accept="image/*" hidden></label>
   <label class="btn">カメラで撮る<input id="cameraInput" type="file" accept="image/*" capture="user" hidden></label>
-
-  <h2>サンプル写真</h2>
+  <div style="font-size:14px;margin:12px 0 8px;color:#5a5249">サンプル写真</div>
   <div id="samples" class="samples"></div>
 
   <div id="titleError" class="error"></div>
@@ -95,9 +163,47 @@
   <div id="loadingMsg">準備中…</div>
 </section>
 
-<!-- 切り出し結果の確認(フェーズ1) -->
+<!-- ゲーム -->
+<section id="game" class="screen">
+  <div class="topbar" id="topbar">
+    <span class="stg" id="hudStage"></span>
+    <span class="rest" id="hudRest"></span>
+    <span class="sp"></span>
+    <button class="btn" id="testAnswerBtn" hidden>正解表示</button><!-- [TEST] -->
+    <button class="btn" id="testCheckBtn" hidden>切り出し確認</button><!-- [TEST] -->
+    <button class="btn" id="retryBtn">やり直し</button>
+    <button class="btn primary" id="doneBtn">完成!</button>
+  </div>
+  <div class="field" id="field">
+    <div id="board"></div>
+    <div id="tray"></div>
+  </div>
+</section>
+
+<!-- 結果 -->
+<section id="result" class="screen">
+  <div class="result-head">
+    <div id="resStage" style="font-size:14px;color:#8a7f70"></div>
+    <div class="score"><span id="resScore">0</span><small>点</small></div>
+    <div class="rank" id="resRank"></div>
+    <div class="bestinfo" id="resBest"></div>
+  </div>
+  <div class="cmp">
+    <div class="box"><div class="lbl">あなたの福笑い</div><div class="face" id="resMine"></div></div>
+    <div class="box"><div class="lbl">元の写真</div><div class="face" id="resPhoto"></div></div>
+  </div>
+  <div class="slider">元の写真を重ねる <input type="range" id="resSlider" min="0" max="100" value="0"></div>
+  <table class="scorelist" id="resList"></table>
+  <div class="result-btns">
+    <button class="btn primary" id="nextBtn">次のステージへ</button>
+    <button class="btn" id="againBtn">もう一度</button>
+    <button class="btn" id="toTitleBtn">タイトルへ</button>
+  </div>
+</section>
+
+<!-- [TEST] 切り出し結果の確認 -->
 <section id="check" class="screen">
-  <button class="btn" id="backBtn">← 写真選択へ</button>
+  <button class="btn" id="backBtn">← ゲームへ戻る</button>
   <h2>切り出し結果</h2>
   <div class="row">
     <div class="panel">
@@ -108,15 +214,12 @@
       <h3>輪郭(のっぺらぼう)</h3>
       <div class="faceview checker"><img id="chkBase" class="full" alt=""></div>
     </div>
-    <!-- [TEST] 正解位置にパーツを戻して、座標が合っているか確かめる表示 -->
-    <div class="panel">
-      <h3>正解位置に戻した状態</h3>
-      <div class="faceview checker" id="chkAssembled"></div>
-    </div>
   </div>
   <h2>パーツ</h2>
   <div id="chkParts" class="parts"></div>
 </section>
+
+<div class="toast" id="toast"></div>
 
 <script type="module">
 // ===== 外部ライブラリ(CLAUDE.md に記録済み) =====
@@ -129,11 +232,28 @@ const SAMPLE_FACES = [
   { src: 'assets/faces/sample1.png', label: 'サンプル1' },
 ];
 
-// ===== 切り出し設定 =====
+// ===== 設定(調整用) =====
 const CONFIG = {
-  workFacePx: 480,   // 処理用に顔の幅をこのピクセル数へ拡大縮小する
+  workFacePx: 480,     // 処理用に顔の幅をこのピクセル数へ拡大縮小する
   featherRatio: 0.012, // パーツの縁のぼかし(顔の幅に対する割合)
+  scoreRange: 0.25,    // 顔の幅のこの割合以上ズレたら0点
+  ranks: [             // 称号(上から順に判定)
+    { min: 90, name: '福の神' },
+    { min: 70, name: 'なかなかの福笑い' },
+    { min: 40, name: '笑える顔' },
+    { min: 0,  name: '前衛芸術' },
+  ],
+  decoysPerType: 5,    // ステージ4: 1種類あたりのニセパーツ数
 };
+
+const STAGES = {
+  1: { name: 'シンプル',               desc: '置いたら固定',            base: true,  hide: false, decoys: false, auto: true },
+  2: { name: '置いたら見えなくなる',   desc: '置いたパーツが消える',    base: true,  hide: true,  decoys: false, auto: false },
+  3: { name: '輪郭が見えなくなる',     desc: '輪郭なし+パーツが消える', base: false, hide: true,  decoys: false, auto: false },
+  4: { name: '余計な選択肢がいっぱい', desc: 'ニセパーツが混ざる',      base: false, hide: true,  decoys: true,  auto: false },
+};
+
+const DEBUG = new URLSearchParams(location.search).has('debug'); // [TEST] ?debug を付けると正解表示などが出る
 
 // ランドマーク番号(MediaPipe Face Mesh 468点)。左右は「写っている本人から見た」左右
 const IDX = {
@@ -157,6 +277,8 @@ const PART_DEFS = [
   { id: 'nose',      name: '鼻',   pad: 0.025 },
   { id: 'mouth',     name: '口',   pad: 0.035 },
 ];
+const PART_NAME = Object.fromEntries(PART_DEFS.map(d => [d.id, d.name]));
+const OPPOSITE = { rightBrow: 'leftBrow', leftBrow: 'rightBrow', rightEye: 'leftEye', leftEye: 'rightEye' };
 
 // ===== 画面切り替え =====
 const $ = (id) => document.getElementById(id);
@@ -168,6 +290,25 @@ function showTitleError(msg) {
   const e = $('titleError');
   e.textContent = msg;
   e.classList.toggle('show', !!msg);
+}
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+// ===== 効果音(assets/se/ に置いたファイルを鳴らす。無ければ鳴らさない) =====
+const SE = {};
+function playSE(name) {
+  try {
+    if (!SE[name]) SE[name] = new Audio(`assets/se/${name}.mp3`);
+    const a = SE[name].cloneNode();
+    a.volume = 0.6;
+    a.play().catch(() => {});
+  } catch (e) { /* 鳴らせなくても進める */ }
 }
 
 // ===== MediaPipe 読み込み(初回だけ) =====
@@ -386,8 +527,48 @@ function loadImage(src) {
     img.src = src;
   });
 }
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
 
-let current = null; // 切り出し結果
+// ===== ベスト点(localStorage) =====
+const BEST_KEY = 'fukuwarai.best.v1';
+function loadBest() {
+  try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch (e) { return {}; }
+}
+function saveBest(stage, score) {
+  const b = loadBest();
+  const isNew = b[stage] == null || score > b[stage];
+  if (isNew) {
+    b[stage] = score;
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(b)); } catch (e) { /* 保存できなくても進める */ }
+  }
+  return { isNew, prev: b[stage] };
+}
+
+// ===== タイトル画面 =====
+let stageNo = 1;
+let current = null;          // 切り出し結果 { parts, base, photoUrl, src }
+const faceCache = {};        // ニセパーツ用: 他のサンプル写真の切り出し結果
+
+function renderStages() {
+  const best = loadBest();
+  const box = $('stages');
+  box.innerHTML = '';
+  for (const n of [1, 2, 3, 4]) {
+    const s = STAGES[n];
+    const b = document.createElement('button');
+    b.className = 'stagebtn' + (n === stageNo ? ' sel' : '');
+    b.innerHTML = `<div class="no">ステージ${n}</div><div class="nm">${s.name}</div>
+      <div class="best">${s.desc}${best[n] != null ? ` / ベスト ${best[n]}点` : ''}</div>`;
+    b.addEventListener('click', () => { stageNo = n; renderStages(); });
+    box.append(b);
+  }
+}
 
 async function startWithImage(src) {
   showTitleError('');
@@ -396,15 +577,16 @@ async function startWithImage(src) {
   try {
     const img = await loadImage(src);
     current = await processFace(img);
-    renderCheck(current);
-    show('check');
+    current.src = src;
+    await startGame(stageNo);
   } catch (e) {
     console.error(e);
     let msg = '写真の処理に失敗しました。別の写真を試してください。';
     if (e.message === 'NO_FACE') msg = '顔が見つかりませんでした。別の写真を試してください';
     else if (e.message === 'LOAD_FAIL') msg = '写真を読み込めませんでした。';
-    else if (e.name === 'SecurityError') msg = 'サンプル写真を使うには、ファイルを直接開かずローカルサーバー経由で開いてください。';
+    else if (e.name === 'SecurityError') msg = 'サンプル写真を使うには、ファイルを直接開かずサーバー経由で開いてください。';
     showTitleError(msg);
+    renderStages();
     show('title');
   }
 }
@@ -417,7 +599,6 @@ function onFile(e) {
 }
 $('fileInput').addEventListener('change', onFile);
 $('cameraInput').addEventListener('change', onFile);
-$('backBtn').addEventListener('click', () => show('title'));
 
 // サンプル一覧(ファイルが無いときはダミー枠)
 for (const s of SAMPLE_FACES) {
@@ -441,29 +622,351 @@ for (const s of SAMPLE_FACES) {
   $('samples').append(el);
 }
 
-// ===== 切り出し結果の表示 =====
+// ===== ニセパーツ(ステージ4) =====
+async function transformPart(part, type, flip, scale) {
+  const img = await loadImage(part.url);
+  const c = makeCanvas(img.naturalWidth * scale, img.naturalHeight * scale);
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  if (flip) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return { type, real: false, url: c.toDataURL('image/png'), w: part.w * scale, h: part.h * scale };
+}
+
+async function buildDecoys() {
+  if (current.decoys) return current.decoys;
+  // 他のサンプル写真の顔(あれば)からパーツを借りる
+  const others = [];
+  for (const s of SAMPLE_FACES) {
+    if (s.src === current.src) continue;
+    try {
+      if (!faceCache[s.src]) faceCache[s.src] = await processFace(await loadImage(s.src));
+      others.push(faceCache[s.src]);
+    } catch (e) { /* 使えない写真は飛ばす */ }
+  }
+  $('loadingMsg').textContent = 'ニセパーツを用意しています…';
+  const byId = (face, id) => face.parts.find(p => p.id === id);
+  const decoys = [];
+  for (const def of PART_DEFS) {
+    const t = def.id, opp = OPPOSITE[t];
+    const plan = [];
+    // 1) 他の顔の同じ種類(と、反対側を反転したもの)
+    for (const f of others) {
+      plan.push([byId(f, t), false, 1]);
+      if (opp) plan.push([byId(f, opp), true, 1]);
+    }
+    // 2) 同じ顔のパーツを左右反転・拡大縮小した偽物(本物と同じ大きさ・向きのものは作らない)
+    const self = byId(current, t);
+    if (opp) {
+      const o = byId(current, opp);
+      plan.push([o, true, 0.85], [o, true, 1.2], [self, false, 0.7], [self, false, 1.3], [o, true, 1.45]);
+    } else {
+      plan.push([self, false, 0.7], [self, true, 0.85], [self, false, 1.2], [self, true, 1.35], [self, false, 1.5]);
+    }
+    for (const [p, flip, scale] of plan.slice(0, CONFIG.decoysPerType)) {
+      decoys.push(await transformPart(p, t, flip, scale));
+    }
+  }
+  current.decoys = decoys;
+  return decoys;
+}
+
+// ===== ゲーム =====
+let game = null;   // { stage, pieces, placed, done, trayScale }
+let boardW = 300;  // 盤面の幅(px)。正規化座標 1 = この幅
+
+async function startGame(n) {
+  stageNo = n;
+  const st = STAGES[n];
+  let pieces = current.parts.map(p => ({ type: p.id, real: true, url: p.url, w: p.w, h: p.h, cx: p.cx, cy: p.cy }));
+  if (st.decoys) {
+    show('loading');
+    pieces = pieces.concat(await buildDecoys());
+  }
+  pieces = shuffle(pieces.map(p => ({ ...p })));
+  pieces.forEach((p, i) => { p.i = i; });
+  game = { stage: n, pieces, placed: [], done: false, trayScale: 0.75 };
+
+  $('hudStage').textContent = `ステージ${n}「${st.name}」`;
+  $('doneBtn').hidden = st.auto;
+  $('testAnswerBtn').hidden = !DEBUG; // [TEST]
+  $('testCheckBtn').hidden = !DEBUG;  // [TEST]
+
+  const board = $('board');
+  board.innerHTML = '';
+  board.classList.toggle('plain', !st.base);
+  if (st.base) {
+    const b = document.createElement('img');
+    b.className = 'baseimg';
+    b.src = current.base.url;
+    board.append(b);
+  }
+  renderTray();
+  updateHud();
+  show('game');
+  layout();
+}
+
+function updateHud() {
+  const rest = 6 - game.placed.length;
+  $('hudRest').textContent = `残りパーツ ${rest}`;
+}
+
+function renderTray() {
+  const tray = $('tray');
+  tray.innerHTML = '';
+  for (const p of game.pieces) {
+    if (game.placed.some(q => q.piece === p)) continue;
+    const im = document.createElement('img');
+    im.className = 'tp';
+    im.src = p.url;
+    im.draggable = false;
+    im.dataset.i = p.i;
+    tray.append(im);
+  }
+  sizeTray();
+}
+function sizeTray() {
+  for (const im of $('tray').children) {
+    const p = game.pieces[im.dataset.i];
+    im.style.width = (p.w * boardW * game.trayScale) + 'px';
+    im.style.height = (p.h * boardW * game.trayScale) + 'px'; // 画像の読み込み前でも大きさが決まるように
+  }
+}
+// 待機エリアに全部収まるまでパーツを縮める
+function fitTray() {
+  const tray = $('tray');
+  game.trayScale = 0.75;
+  sizeTray();
+  const overflow = () => {
+    const kids = tray.children;
+    if (!kids.length) return false;
+    let top = Infinity, bottom = -Infinity;
+    for (const k of kids) { const r = k.getBoundingClientRect(); top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); }
+    return bottom - top > tray.clientHeight - 20; // 20 = 上下の余白
+  };
+  let guard = 0;
+  while (overflow() && game.trayScale > 0.15 && guard++ < 40) {
+    game.trayScale *= 0.92;
+    sizeTray();
+  }
+}
+
+function layout() {
+  if (!game || !$('game').classList.contains('active')) return;
+  const field = $('field'), board = $('board'), tray = $('tray');
+  const aspect = current.base.h; // 高さ / 幅
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const avH = vh - $('topbar').offsetHeight - 24;
+  const avW = vw - 24;
+  const wide = vw > vh * 1.1 && vw >= 700;
+  field.classList.toggle('wide', wide);
+  if (wide) {
+    boardW = Math.min(avH / aspect, avW * 0.5);
+    tray.style.width = (avW - boardW - 12) + 'px';
+    tray.style.height = avH + 'px';
+  } else {
+    boardW = Math.min(avW, avH * 0.55 / aspect);
+    tray.style.width = avW + 'px';
+    tray.style.height = (avH - boardW * aspect - 12) + 'px';
+  }
+  board.style.width = boardW + 'px';
+  board.style.height = (boardW * aspect) + 'px';
+  fitTray();
+}
+window.addEventListener('resize', layout);
+
+// --- ドラッグ(Pointer Events) ---
+let drag = null;
+$('tray').addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.tp');
+  if (!el || !game || game.done || drag) return;
+  e.preventDefault();
+  const piece = game.pieces[el.dataset.i];
+  const r = el.getBoundingClientRect();
+  // つかんだ位置(パーツの中心からのずれ。パーツの大きさに対する割合)
+  const rx = (e.clientX - (r.left + r.width / 2)) / r.width;
+  const ry = (e.clientY - (r.top + r.height / 2)) / r.height;
+  const ghost = document.createElement('img');
+  ghost.className = 'ghost';
+  ghost.src = piece.url;
+  ghost.style.width = (piece.w * boardW) + 'px';
+  document.body.append(ghost);
+  el.style.visibility = 'hidden';
+  drag = { piece, el, ghost, rx, ry, id: e.pointerId };
+  moveGhost(e);
+});
+function ghostCenter(e) {
+  const gw = drag.piece.w * boardW, gh = drag.piece.h * boardW;
+  return { x: e.clientX - drag.rx * gw, y: e.clientY - drag.ry * gh };
+}
+function moveGhost(e) {
+  const c = ghostCenter(e);
+  drag.ghost.style.left = c.x + 'px';
+  drag.ghost.style.top = c.y + 'px';
+}
+window.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  e.preventDefault();
+  moveGhost(e);
+}, { passive: false });
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  d.ghost.remove();
+  const br = $('board').getBoundingClientRect();
+  const gw = d.piece.w * boardW, gh = d.piece.h * boardW;
+  const cx = e.clientX - d.rx * gw, cy = e.clientY - d.ry * gh;
+  const inside = !cancel && cx >= br.left && cx <= br.right && cy >= br.top && cy <= br.bottom;
+  if (inside && placePiece(d.piece, (cx - br.left) / br.width, (cy - br.top) / br.width)) {
+    d.el.remove();
+  } else {
+    d.el.style.visibility = '';
+  }
+}
+window.addEventListener('pointerup', (e) => endDrag(e, false));
+window.addEventListener('pointercancel', (e) => endDrag(e, true));
+
+function placePiece(piece, x, y) {
+  const st = STAGES[game.stage];
+  if (game.placed.some(q => q.piece.type === piece.type)) {
+    toast(`${PART_NAME[piece.type]}はもう置いてあります`);
+    return false;
+  }
+  game.placed.push({ piece, x, y });
+  playSE('place');
+  const board = $('board');
+  if (!st.hide) {
+    // 置いたら固定(ぴたっ)
+    const im = document.createElement('img');
+    im.className = 'placed pita';
+    im.src = piece.url;
+    im.style.left = (x * 100) + '%';
+    im.style.top = (y / current.base.h * 100) + '%';
+    im.style.width = (piece.w * 100) + '%';
+    board.append(im);
+    const ring = document.createElement('div');
+    ring.className = 'ring';
+    ring.style.left = im.style.left;
+    ring.style.top = im.style.top;
+    board.append(ring);
+    setTimeout(() => ring.remove(), 500);
+  }
+  updateHud();
+  if (st.auto && game.placed.length === 6) {
+    game.done = true;
+    setTimeout(finish, 800);
+  }
+  return true;
+}
+
+$('doneBtn').addEventListener('click', () => {
+  if (!game || game.done) return;
+  if (game.placed.length < 6) {
+    const missing = PART_DEFS.filter(d => !game.placed.some(q => q.piece.type === d.id)).map(d => d.name);
+    toast(`まだ置いていないパーツがあります(${missing.join('・')})`);
+    return;
+  }
+  game.done = true;
+  finish();
+});
+$('retryBtn').addEventListener('click', () => { if (game) startGame(game.stage); });
+
+// [TEST] 正解位置を盤面に重ねて表示する
+$('testAnswerBtn').addEventListener('click', () => {
+  const board = $('board');
+  const old = board.querySelectorAll('.answer');
+  if (old.length) { old.forEach(n => n.remove()); return; }
+  for (const p of current.parts) {
+    const im = document.createElement('img');
+    im.className = 'answer';
+    im.src = p.url;
+    im.style.left = (p.cx * 100) + '%';
+    im.style.top = (p.cy / current.base.h * 100) + '%';
+    im.style.width = (p.w * 100) + '%';
+    board.append(im);
+  }
+});
+// [TEST] 切り出し結果の確認画面
+$('testCheckBtn').addEventListener('click', () => { renderCheck(current); show('check'); });
+$('backBtn').addEventListener('click', () => { show('game'); layout(); });
+
+// ===== 採点・結果 =====
+function scoreOf(q) {
+  if (!q.piece.real) return 0; // ニセパーツは0点
+  const d = Math.hypot(q.x - q.piece.cx, q.y - q.piece.cy);
+  return Math.max(0, 1 - d / CONFIG.scoreRange) * 100;
+}
+function rankOf(score) {
+  return CONFIG.ranks.find(r => score >= r.min).name;
+}
+
+function fillFace(box, withParts) {
+  box.innerHTML = '';
+  box.style.aspectRatio = `1 / ${current.base.h}`;
+  const b = document.createElement('img');
+  b.className = 'full';
+  b.src = withParts ? current.base.url : current.photoUrl;
+  box.append(b);
+  if (withParts) {
+    for (const q of game.placed) {
+      const im = document.createElement('img');
+      im.className = 'placed';
+      im.src = q.piece.url;
+      im.style.left = (q.x * 100) + '%';
+      im.style.top = (q.y / current.base.h * 100) + '%';
+      im.style.width = (q.piece.w * 100) + '%';
+      box.append(im);
+    }
+    // 重ね比較用の元写真
+    const ov = document.createElement('img');
+    ov.className = 'full overlay';
+    ov.id = 'resOverlay';
+    ov.src = current.photoUrl;
+    ov.style.opacity = 0;
+    box.append(ov);
+  }
+}
+
+function finish() {
+  const rows = PART_DEFS.map(d => {
+    const q = game.placed.find(q => q.piece.type === d.id);
+    return { name: d.name, score: scoreOf(q), fake: !q.piece.real };
+  });
+  const total = Math.round(rows.reduce((a, r) => a + r.score, 0) / rows.length);
+  const best = saveBest(game.stage, total);
+
+  $('resStage').textContent = `ステージ${game.stage}「${STAGES[game.stage].name}」`;
+  $('resScore').textContent = total;
+  $('resRank').textContent = rankOf(total);
+  const bi = $('resBest');
+  bi.classList.toggle('new', best.isNew);
+  bi.textContent = best.isNew ? 'ベスト更新!' : `ベスト ${best.prev}点`;
+
+  fillFace($('resMine'), true);
+  fillFace($('resPhoto'), false);
+  $('resSlider').value = 0;
+
+  $('resList').innerHTML = rows.map(r =>
+    `<tr><td>${r.name}${r.fake ? '<span class="fake">ニセモノ</span>' : ''}</td><td class="pt">${Math.round(r.score)}点</td></tr>`
+  ).join('');
+  $('nextBtn').hidden = game.stage >= 4;
+  show('result');
+  playSE('result');
+}
+$('resSlider').addEventListener('input', (e) => {
+  const ov = $('resOverlay');
+  if (ov) ov.style.opacity = e.target.value / 100;
+});
+$('nextBtn').addEventListener('click', () => startGame(Math.min(4, game.stage + 1)));
+$('againBtn').addEventListener('click', () => startGame(game.stage));
+$('toTitleBtn').addEventListener('click', () => { renderStages(); show('title'); });
+
+// ===== [TEST] 切り出し結果の表示 =====
 function renderCheck(r) {
   $('chkPhoto').src = r.photoUrl;
   $('chkBase').src = r.base.url;
-
-  // [TEST] 正解位置にパーツを並べる
-  const asm = $('chkAssembled');
-  asm.innerHTML = '';
-  asm.style.height = (240 * r.base.h) + 'px';
-  const baseImg = document.createElement('img');
-  baseImg.className = 'full';
-  baseImg.src = r.base.url;
-  asm.append(baseImg);
-  for (const p of r.parts) {
-    const im = document.createElement('img');
-    im.className = 'placed';
-    im.src = p.url;
-    im.style.left = (p.cx * 100) + '%';
-    im.style.top = (p.cy / r.base.h * 100) + '%';
-    im.style.width = (p.w * 100) + '%';
-    asm.append(im);
-  }
-
   const list = $('chkParts');
   list.innerHTML = '';
   for (const p of r.parts) {
@@ -475,6 +978,8 @@ function renderCheck(r) {
     list.append(el);
   }
 }
+
+renderStages();
 </script>
 </body>
 </html>

@@ -33,6 +33,9 @@
   .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
   .btn:hover { filter: brightness(.95); }
   .btn:disabled { opacity: .4; cursor: default; }
+  /* 「カメラで撮る」はスマホ(指で操作する端末)だけに出す */
+  .mobile-only { display: none; }
+  @media (hover: none) and (pointer: coarse) { .mobile-only { display: inline-block; } }
   .stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .stagebtn { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 10px 12px; }
   .stagebtn .no { font-size: 12px; color: #8a7f70; }
@@ -150,6 +153,7 @@
 
   <h2>写真を選んでスタート</h2>
   <label class="btn primary">写真を選ぶ<input id="fileInput" type="file" accept="image/*" hidden></label>
+  <label class="btn mobile-only">カメラで撮る<input id="cameraInput" type="file" accept="image/*" capture="user" hidden></label>
   <div style="font-size:14px;margin:12px 0 8px;color:#5a5249">サンプル写真</div>
   <div id="samples" class="samples"></div>
 
@@ -598,6 +602,7 @@ function onFile(e) {
   startWithImage(URL.createObjectURL(file));
 }
 $('fileInput').addEventListener('change', onFile);
+$('cameraInput').addEventListener('change', onFile);
 
 // サンプル一覧(ファイルが無いときはダミー枠)
 for (const s of SAMPLE_FACES) {

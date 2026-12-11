@@ -150,7 +150,6 @@
 
   <h2>写真を選んでスタート</h2>
   <label class="btn primary">写真を選ぶ<input id="fileInput" type="file" accept="image/*" hidden></label>
-  <label class="btn">カメラで撮る<input id="cameraInput" type="file" accept="image/*" capture="user" hidden></label>
   <div style="font-size:14px;margin:12px 0 8px;color:#5a5249">サンプル写真</div>
   <div id="samples" class="samples"></div>
 
@@ -599,7 +598,6 @@ function onFile(e) {
   startWithImage(URL.createObjectURL(file));
 }
 $('fileInput').addEventListener('change', onFile);
-$('cameraInput').addEventListener('change', onFile);
 
 // サンプル一覧(ファイルが無いときはダミー枠)
 for (const s of SAMPLE_FACES) {

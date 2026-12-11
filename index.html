@@ -98,6 +98,9 @@
   #tray .tp { display: block; cursor: grab; touch-action: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
   .ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%);
     filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
+  /* ステージ3・4: パーツを黒塗り(シルエット)にする */
+  #tray.black .tp { filter: brightness(0) drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
+  .ghost.black { filter: brightness(0) drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: rgba(43,43,43,.92);
     color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -121,7 +124,6 @@
   .scorelist { max-width: 360px; margin: 12px auto; border-collapse: collapse; width: 100%; font-size: 15px; }
   .scorelist td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
   .scorelist td.pt { text-align: right; font-weight: bold; }
-  .scorelist .fake { color: var(--red); font-size: 12px; margin-left: 6px; }
   .result-btns { text-align: center; margin-top: 16px; }
 
   /* [TEST] 切り出し確認 */
@@ -247,14 +249,13 @@ const CONFIG = {
     { min: 40, name: '笑える顔' },
     { min: 0,  name: '前衛芸術' },
   ],
-  decoysPerType: 5,    // ステージ4: 1種類あたりのニセパーツ数
 };
 
 const STAGES = {
-  1: { name: 'シンプル',               desc: '置いたら固定',            base: true,  hide: false, decoys: false, auto: true },
-  2: { name: '置いたら見えなくなる',   desc: '置いたパーツが消える',    base: true,  hide: true,  decoys: false, auto: false },
-  3: { name: '輪郭が見えなくなる',     desc: '輪郭なし+パーツが消える', base: false, hide: true,  decoys: false, auto: false },
-  4: { name: '余計な選択肢がいっぱい', desc: 'ニセパーツが混ざる',      base: false, hide: true,  decoys: true,  auto: false },
+  1: { name: 'シンプル',                 desc: '置いたら固定',              base: true,  hide: false, black: false, auto: true },
+  2: { name: '置いたら見えなくなる',     desc: '置いたパーツが消える',      base: true,  hide: true,  black: false, auto: false },
+  3: { name: 'パーツが全部黒塗り',       desc: '黒塗り+パーツが消える',     base: true,  hide: true,  black: true,  auto: false },
+  4: { name: '黒塗り+輪郭が見えなくなる', desc: '黒塗り+輪郭なし+パーツが消える', base: false, hide: true,  black: true,  auto: false },
 };
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // [TEST] ?debug を付けると正解表示などが出る
@@ -281,8 +282,6 @@ const PART_DEFS = [
   { id: 'nose',      name: '鼻',   pad: 0.025 },
   { id: 'mouth',     name: '口',   pad: 0.035 },
 ];
-const PART_NAME = Object.fromEntries(PART_DEFS.map(d => [d.id, d.name]));
-const OPPOSITE = { rightBrow: 'leftBrow', leftBrow: 'rightBrow', rightEye: 'leftEye', leftEye: 'rightEye' };
 
 // ===== 画面切り替え =====
 const $ = (id) => document.getElementById(id);
@@ -540,7 +539,17 @@ function shuffle(a) {
 }
 
 // ===== ベスト点(localStorage) =====
-const BEST_KEY = 'fukuwarai.best.v1';
+const BEST_KEY = 'fukuwarai.best.v2';
+// 12-11 にステージ3・4のルールを変えたので、旧データからはステージ1・2のベスト点だけ引き継ぐ
+try {
+  const old = JSON.parse(localStorage.getItem('fukuwarai.best.v1'));
+  if (old && localStorage.getItem(BEST_KEY) == null) {
+    const keep = {};
+    for (const n of [1, 2]) if (old[n] != null) keep[n] = old[n];
+    localStorage.setItem(BEST_KEY, JSON.stringify(keep));
+  }
+  localStorage.removeItem('fukuwarai.best.v1');
+} catch (e) { /* 読めなくても進める */ }
 function loadBest() {
   try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch (e) { return {}; }
 }
@@ -557,7 +566,6 @@ function saveBest(stage, score) {
 // ===== タイトル画面 =====
 let stageNo = 1;
 let current = null;          // 切り出し結果 { parts, base, photoUrl, src }
-const faceCache = {};        // ニセパーツ用: 他のサンプル写真の切り出し結果
 
 function renderStages() {
   const best = loadBest();
@@ -626,55 +634,6 @@ for (const s of SAMPLE_FACES) {
   $('samples').append(el);
 }
 
-// ===== ニセパーツ(ステージ4) =====
-async function transformPart(part, type, flip, scale) {
-  const img = await loadImage(part.url);
-  const c = makeCanvas(img.naturalWidth * scale, img.naturalHeight * scale);
-  const ctx = c.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  if (flip) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(img, 0, 0, c.width, c.height);
-  return { type, real: false, url: c.toDataURL('image/png'), w: part.w * scale, h: part.h * scale };
-}
-
-async function buildDecoys() {
-  if (current.decoys) return current.decoys;
-  // 他のサンプル写真の顔(あれば)からパーツを借りる
-  const others = [];
-  for (const s of SAMPLE_FACES) {
-    if (s.src === current.src) continue;
-    try {
-      if (!faceCache[s.src]) faceCache[s.src] = await processFace(await loadImage(s.src));
-      others.push(faceCache[s.src]);
-    } catch (e) { /* 使えない写真は飛ばす */ }
-  }
-  $('loadingMsg').textContent = 'ニセパーツを用意しています…';
-  const byId = (face, id) => face.parts.find(p => p.id === id);
-  const decoys = [];
-  for (const def of PART_DEFS) {
-    const t = def.id, opp = OPPOSITE[t];
-    const plan = [];
-    // 1) 他の顔の同じ種類(と、反対側を反転したもの)
-    for (const f of others) {
-      plan.push([byId(f, t), false, 1]);
-      if (opp) plan.push([byId(f, opp), true, 1]);
-    }
-    // 2) 同じ顔のパーツを左右反転・拡大縮小した偽物(本物と同じ大きさ・向きのものは作らない)
-    const self = byId(current, t);
-    if (opp) {
-      const o = byId(current, opp);
-      plan.push([o, true, 0.85], [o, true, 1.2], [self, false, 0.7], [self, false, 1.3], [o, true, 1.45]);
-    } else {
-      plan.push([self, false, 0.7], [self, true, 0.85], [self, false, 1.2], [self, true, 1.35], [self, false, 1.5]);
-    }
-    for (const [p, flip, scale] of plan.slice(0, CONFIG.decoysPerType)) {
-      decoys.push(await transformPart(p, t, flip, scale));
-    }
-  }
-  current.decoys = decoys;
-  return decoys;
-}
-
 // ===== ゲーム =====
 let game = null;   // { stage, pieces, placed, done, trayScale }
 let boardW = 300;  // 盤面の幅(px)。正規化座標 1 = この幅
@@ -682,12 +641,7 @@ let boardW = 300;  // 盤面の幅(px)。正規化座標 1 = この幅
 async function startGame(n) {
   stageNo = n;
   const st = STAGES[n];
-  let pieces = current.parts.map(p => ({ type: p.id, real: true, url: p.url, w: p.w, h: p.h, cx: p.cx, cy: p.cy }));
-  if (st.decoys) {
-    show('loading');
-    pieces = pieces.concat(await buildDecoys());
-  }
-  pieces = shuffle(pieces.map(p => ({ ...p })));
+  const pieces = shuffle(current.parts.map(p => ({ type: p.id, url: p.url, w: p.w, h: p.h, cx: p.cx, cy: p.cy })));
   pieces.forEach((p, i) => { p.i = i; });
   game = { stage: n, pieces, placed: [], done: false, trayScale: 0.75 };
 
@@ -699,6 +653,7 @@ async function startGame(n) {
   const board = $('board');
   board.innerHTML = '';
   board.classList.toggle('plain', !st.base);
+  $('tray').classList.toggle('black', st.black);
   if (st.base) {
     const b = document.createElement('img');
     b.className = 'baseimg';
@@ -792,7 +747,7 @@ $('tray').addEventListener('pointerdown', (e) => {
   const rx = (e.clientX - (r.left + r.width / 2)) / r.width;
   const ry = (e.clientY - (r.top + r.height / 2)) / r.height;
   const ghost = document.createElement('img');
-  ghost.className = 'ghost';
+  ghost.className = 'ghost' + (STAGES[game.stage].black ? ' black' : '');
   ghost.src = piece.url;
   ghost.style.width = (piece.w * boardW) + 'px';
   document.body.append(ghost);
@@ -834,10 +789,6 @@ window.addEventListener('pointercancel', (e) => endDrag(e, true));
 
 function placePiece(piece, x, y) {
   const st = STAGES[game.stage];
-  if (game.placed.some(q => q.piece.type === piece.type)) {
-    toast(`${PART_NAME[piece.type]}はもう置いてあります`);
-    return false;
-  }
   game.placed.push({ piece, x, y });
   playSE('place');
   const board = $('board');
@@ -898,7 +849,6 @@ $('backBtn').addEventListener('click', () => { show('game'); layout(); });
 
 // ===== 採点・結果 =====
 function scoreOf(q) {
-  if (!q.piece.real) return 0; // ニセパーツは0点
   const d = Math.hypot(q.x - q.piece.cx, q.y - q.piece.cy);
   return Math.max(0, 1 - d / CONFIG.scoreRange) * 100;
 }
@@ -936,7 +886,7 @@ function fillFace(box, withParts) {
 function finish() {
   const rows = PART_DEFS.map(d => {
     const q = game.placed.find(q => q.piece.type === d.id);
-    return { name: d.name, score: scoreOf(q), fake: !q.piece.real };
+    return { name: d.name, score: scoreOf(q) };
   });
   const total = Math.round(rows.reduce((a, r) => a + r.score, 0) / rows.length);
   const best = saveBest(game.stage, total);
@@ -953,7 +903,7 @@ function finish() {
   $('resSlider').value = 0;
 
   $('resList').innerHTML = rows.map(r =>
-    `<tr><td>${r.name}${r.fake ? '<span class="fake">ニセモノ</span>' : ''}</td><td class="pt">${Math.round(r.score)}点</td></tr>`
+    `<tr><td>${r.name}</td><td class="pt">${Math.round(r.score)}点</td></tr>`
   ).join('');
   $('nextBtn').hidden = game.stage >= 4;
   show('result');

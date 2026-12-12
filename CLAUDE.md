@@ -36,15 +36,17 @@
   - パーツの左右は「写っている本人から見た」左右(MediaPipe と同じ)
 - フェーズ2(ステージ1+採点+結果画面): 実装済み・確認待ち(2026-12-09)
 - フェーズ3(ステージ2・3): 実装済み・確認待ち(2026-12-09)
-- フェーズ4(ステージ4+称号+保存+仕上げ): 実装済み・確認待ち(2026-12-09)。
-- 2026-12-11 ステージ3を「パーツが全部黒塗り」、ステージ4を「黒塗り+輪郭が見えなくなる」に変更。ニセパーツは廃止置いたときの効果音は 12-12 に配置。結果画面の音(assets/se/result.mp3)は未配置(置けば鳴る)
-- 2026-12-12 正月デザイン(紅白幕・梅・水引)を適用(dailies で秋雨が A を選択)
+- フェーズ4(ステージ4+称号+保存+仕上げ): 実装済み・確認待ち(2026-12-09)
+- 2026-12-11 ステージ3を「パーツが全部黒塗り」、ステージ4を「黒塗り+輪郭が見えなくなる」に変更。ニセパーツは廃止
 - 2026-12-11 のっぺらぼうの塗りを「周りの肌から補間+肌のきめ」に変更(dailies で秋雨が C を選択)
+- 2026-12-12 正月デザイン(紅白幕・梅・水引)を適用(dailies で秋雨が A を選択)
+- 2026-12-12 効果音を配置: 置いたとき=小鼓(dailies で秋雨が選択)、結果画面=拍子木1(秋雨が配置)。出典は下の「外部リソース記録」
 - 解釈で決めた仕様は設計書「確認事項」の「実装時の解釈」に列挙
 - テスト機能: URL に ?debug を付けると「正解表示」「切り出し確認」ボタンが出る([TEST])
 
 ## 外部リソース記録
 - 効果音 assets/se/place.mp3(パーツを置いたとき): 効果音ラボ「小鼓(こつづみ)」 https://soundeffect-lab.info/sound/anime/ 。商用無料・クレジット不要・ゲームへの同梱OK(直リンクと再配布は禁止)。2026-12-12 秋雨が dailies で選択
+- 効果音 assets/se/result.mp3(結果画面を出すとき): 効果音ラボ「拍子木1」 https://soundeffect-lab.info/sound/anime/ 。条件は同上。2026-12-12 秋雨が配置
 - MediaPipe Tasks Vision 1.3.0: https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/vision_bundle.mjs(wasm は同じ場所の /wasm)
 - Google Fonts「Yuji Syuku」(タイトル・称号の筆文字): https://fonts.googleapis.com/css2?family=Yuji+Syuku&display=swap(読めないときは明朝体で表示)
 - 顔ランドマークモデル: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task(Google公式配布先)

@@ -80,9 +80,9 @@
   .topbar .rest { font-size: 14px; color: #5a5249; }
   .topbar .sp { flex: 1; }
   .topbar .btn { margin: 0; padding: 6px 14px; }
-  .field { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
-  .field.wide { flex-direction: row; align-items: center; justify-content: center; }
-  #board { position: relative; flex: none; touch-action: none; }
+  /* 盤面と待機エリアの位置・大きさは layout() で決める(横長: 盤面が真ん中で待機エリアは左右 / 縦長: 盤面の下) */
+  .field { flex: 1; min-height: 0; position: relative; }
+  #board { position: absolute; touch-action: none; }
   #board.plain { border: 2px dashed #c9bfae; background: #fbf9f4; }
   #board .baseimg { position: absolute; inset: 0; width: 100%; height: 100%; }
   #board .placed { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
@@ -96,9 +96,10 @@
     border: 3px solid var(--gold); pointer-events: none; animation: ring .45s ease-out forwards; }
   @keyframes ring { from { transform: scale(.5); opacity: 1; } to { transform: scale(5); opacity: 0; } }
   #board .answer { position: absolute; transform: translate(-50%, -50%); opacity: .45; pointer-events: none; outline: 1px dashed #00f; }
-  #tray { touch-action: none; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; align-content: center;
-    justify-content: center; gap: 10px; background: #efe8da; border-radius: 10px; padding: 10px; }
-  #tray .tp { display: block; cursor: grab; touch-action: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
+  #tray { position: absolute; inset: 0; pointer-events: none; }
+  #tray .zone { position: absolute; touch-action: none; pointer-events: auto; background: #efe8da; border-radius: 10px; }
+  #tray .tp { position: absolute; display: block; cursor: grab; touch-action: none; pointer-events: auto;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
   .ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%);
     filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
   /* ステージ3・4: パーツを黒塗り(シルエット)にする */
@@ -169,7 +170,7 @@
   .btn.primary { background: #c8161d; border-color: #c8161d; }
   .privacy { border-color: #e2cfa3; }
   .topbar { background: #fff; border-bottom: none; box-shadow: 0 3px 0 #c8161d, 0 5px 0 #fff, 0 6px 0 #c9a44c; }
-  #tray { background: #f3e9d6; }
+  #tray .zone { background: #f3e9d6; }
     .result-head .score { color: #c8161d; }
   .result-head .rank { display: inline-block; padding: 2px 28px; background: #c8161d; color: #fff; border-radius: 4px;
     box-shadow: 0 0 0 2px #fbf7ef, 0 0 0 4px #c9a44c; }
@@ -772,6 +773,7 @@ for (const s of SAMPLE_FACES) {
 
 // ===== ゲーム =====
 let game = null;   // { stage, pieces, placed, done, trayScale }
+let zones = [];    // 待機エリアの四角(#field の中の px)
 let boardW = 300;  // 盤面の幅(px)。正規化座標 1 = この幅
 
 async function startGame(n) {
@@ -819,55 +821,89 @@ function renderTray() {
     im.dataset.i = p.i;
     tray.append(im);
   }
-  sizeTray();
 }
-function sizeTray() {
-  for (const im of $('tray').children) {
-    const p = game.pieces[im.dataset.i];
-    im.style.width = (p.w * boardW * game.trayScale) + 'px';
-    im.style.height = (p.h * boardW * game.trayScale) + 'px'; // 画像の読み込み前でも大きさが決まるように
-  }
-}
-// 待機エリアに全部収まるまでパーツを縮める
-function fitTray() {
-  const tray = $('tray');
-  game.trayScale = 0.75;
-  sizeTray();
-  const overflow = () => {
-    const kids = tray.children;
-    if (!kids.length) return false;
-    let top = Infinity, bottom = -Infinity;
-    for (const k of kids) { const r = k.getBoundingClientRect(); top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); }
-    return bottom - top > tray.clientHeight - 20; // 20 = 上下の余白
+// 待機エリアのパーツを、重ならない範囲でランダムな位置に散らばらせる。
+// 収まらないときは少しずつ縮める(全部が収まるように)
+function scatterTray() {
+  const M = 10, G = 8; // M = 待機エリアの縁からの余白, G = パーツ同士のすき間
+  const ims = [...$('tray').querySelectorAll('.tp')];
+  const info = ims.map(im => ({ im, p: game.pieces[im.dataset.i] }))
+    .sort((a, b) => b.p.w * b.p.h - a.p.w * a.p.h); // 大きいパーツから置くと詰まりにくい
+  const pickZone = (cands) => {
+    let r = Math.random() * cands.reduce((s, z) => s + z.w * z.h, 0);
+    for (const z of cands) { r -= z.w * z.h; if (r <= 0) return z; }
+    return cands[cands.length - 1];
   };
-  let guard = 0;
-  while (overflow() && game.trayScale > 0.15 && guard++ < 40) {
-    game.trayScale *= 0.92;
-    sizeTray();
+  const tryPlace = (scale, allowOverlap) => {
+    const rects = [];
+    for (const { p } of info) {
+      const w = p.w * boardW * scale, h = p.h * boardW * scale;
+      const cands = zones.filter(z => z.w - 2 * M >= w && z.h - 2 * M >= h);
+      if (!cands.length) return null;
+      let got = null;
+      for (let t = 0; t < 300 && !got; t++) {
+        const z = pickZone(cands);
+        const r = { x: z.x + M + Math.random() * (z.w - 2 * M - w), y: z.y + M + Math.random() * (z.h - 2 * M - h), w, h };
+        if (allowOverlap || !rects.some(q => r.x < q.x + q.w + G && q.x < r.x + r.w + G && r.y < q.y + q.h + G && q.y < r.y + r.h + G)) got = r;
+      }
+      if (!got) return null;
+      rects.push(got);
+    }
+    return rects;
+  };
+  let scale = 0.75, rects = null;
+  for (let n = 0; n < 60 && !rects; n++) {
+    rects = tryPlace(scale, false);
+    if (!rects && n % 3 === 2) scale *= 0.92; // 3回やってもだめなら縮める
   }
+  if (!rects) rects = tryPlace(scale, true) || [];
+  game.trayScale = scale;
+  info.forEach(({ im }, k) => {
+    const r = rects[k];
+    if (!r) return;
+    im.style.left = r.x + 'px';
+    im.style.top = r.y + 'px';
+    im.style.width = r.w + 'px';
+    im.style.height = r.h + 'px'; // 画像の読み込み前でも大きさが決まるように
+  });
 }
 
 function layout() {
   if (!game || !$('game').classList.contains('active')) return;
   const field = $('field'), board = $('board'), tray = $('tray');
   const aspect = current.base.h; // 高さ / 幅
-  const vw = window.innerWidth, vh = window.innerHeight;
-  const avH = vh - $('topbar').offsetHeight - 24;
-  const avW = vw - 24;
-  const wide = vw > vh * 1.1 && vw >= 700;
-  field.classList.toggle('wide', wide);
+  const fw = field.clientWidth, fh = field.clientHeight;
+  const P = 12, G = 12; // P = 画面の縁の余白, G = 盤面と待機エリアのすき間
+  const W = fw - P * 2, H = fh - P * 2;
+  const wide = fw > fh * 1.1 && fw >= 700;
+  let bx, by;
   if (wide) {
-    boardW = Math.min(avH / aspect, avW * 0.5);
-    tray.style.width = (avW - boardW - 12) + 'px';
-    tray.style.height = avH + 'px';
+    // 横長: 盤面を真ん中に、待機エリアを左右に
+    boardW = Math.min(H / aspect, W * 0.45);
+    bx = (fw - boardW) / 2;
+    by = (fh - boardW * aspect) / 2;
+    const sideW = bx - P - G;
+    zones = [{ x: P, y: P, w: sideW, h: H }, { x: fw - P - sideW, y: P, w: sideW, h: H }];
   } else {
-    boardW = Math.min(avW, avH * 0.55 / aspect);
-    tray.style.width = avW + 'px';
-    tray.style.height = (avH - boardW * aspect - 12) + 'px';
+    // 縦長: 盤面を上に、待機エリアを下に
+    boardW = Math.min(W, H * 0.55 / aspect);
+    bx = (fw - boardW) / 2;
+    by = P;
+    const bh = boardW * aspect;
+    zones = [{ x: P, y: P + bh + G, w: W, h: H - bh - G }];
   }
+  board.style.left = bx + 'px';
+  board.style.top = by + 'px';
   board.style.width = boardW + 'px';
   board.style.height = (boardW * aspect) + 'px';
-  fitTray();
+  tray.querySelectorAll('.zone').forEach(z => z.remove());
+  for (const z of zones) {
+    const d = document.createElement('div');
+    d.className = 'zone';
+    Object.assign(d.style, { left: z.x + 'px', top: z.y + 'px', width: z.w + 'px', height: z.h + 'px' });
+    tray.prepend(d);
+  }
+  scatterTray();
 }
 window.addEventListener('resize', layout);
 

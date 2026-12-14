@@ -105,6 +105,11 @@
     filter: drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
   /* ステージ3・4: パーツを黒塗り(シルエット)にする */
   #tray.black .tp { filter: brightness(0) drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
+  /* ステージ6: 残り秒数の札 */
+  .holdtimer { position: fixed; z-index: 51; pointer-events: none; transform: translate(-50%, -100%);
+    min-width: 30px; height: 30px; line-height: 30px; padding: 0 6px; border-radius: 15px; text-align: center;
+    background: rgba(43,43,43,.85); color: #fff; font-weight: bold; font-size: 16px; }
+  .holdtimer.hurry { background: #c8161d; }
   .ghost.black { filter: brightness(0) drop-shadow(0 4px 8px rgba(0,0,0,.35)); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: rgba(43,43,43,.92);
     color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -312,6 +317,7 @@ const STAGES = {
   3: { name: 'パーツが全部黒塗り',       desc: '黒塗り+パーツが消える',     base: true,  hide: true,  black: true,  auto: false },
   4: { name: '黒塗り+輪郭が見えなくなる', desc: '黒塗り+輪郭なし+パーツが消える', base: false, hide: true,  black: true,  auto: false },
   5: { name: '顔が動き回る',             desc: '輪郭がランダムに動く',      base: true,  hide: false, black: false, auto: true, wander: true },
+  6: { name: 'つかんでいられるのは10秒', desc: '10秒で手から離れる',        base: true,  hide: false, black: false, auto: true, holdLimit: 10 },
 };
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // [TEST] ?debug を付けると正解表示などが出る
@@ -725,7 +731,7 @@ function renderStages() {
   const best = loadBest();
   const box = $('stages');
   box.innerHTML = '';
-  for (const n of [1, 2, 3, 4, 5]) {
+  for (const n of [1, 2, 3, 4, 5, 6]) {
     const s = STAGES[n];
     const b = document.createElement('button');
     b.className = 'stagebtn' + (n === stageNo ? ' sel' : '');
@@ -977,9 +983,41 @@ $('tray').addEventListener('pointerdown', (e) => {
   ghost.style.width = (piece.w * boardW) + 'px';
   document.body.append(ghost);
   el.style.visibility = 'hidden';
-  drag = { piece, el, ghost, rx, ry, id: e.pointerId };
+  drag = { piece, el, ghost, rx, ry, id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
   moveGhost(e);
+  if (STAGES[game.stage].holdLimit) startHoldTimer(drag, STAGES[game.stage].holdLimit);
 });
+
+// ステージ6: つかんでいられる時間の制限。震えは時間とともに強くなり、時間切れで手から離れる
+const HOLD_SHAKE_MAX = 0.015;  // 最後の震えの大きさ(顔の幅に対する割合)
+function startHoldTimer(d, limit) {
+  const t0 = performance.now();
+  const badge = document.createElement('div');
+  badge.className = 'holdtimer';
+  document.body.append(badge);
+  d.badge = badge;
+  const tick = (now) => {
+    if (drag !== d) return;
+    const t = (now - t0) / 1000;
+    if (t >= limit) {
+      endDrag({ pointerId: d.id, clientX: d.lastX, clientY: d.lastY }, false);
+      toast('時間切れ!');
+      return;
+    }
+    const left = Math.ceil(limit - t);
+    badge.textContent = left;
+    badge.classList.toggle('hurry', left <= 3);
+    const c = { x: parseFloat(d.ghost.style.left), y: parseFloat(d.ghost.style.top) };
+    badge.style.left = c.x + 'px';
+    badge.style.top = (c.y - d.piece.h * boardW / 2 - 6) + 'px';
+    // 震え(見た目だけ)。つかんだ直後は小さく、だんだん強くなる
+    const amp = boardW * HOLD_SHAKE_MAX * (0.15 + 0.85 * t / limit);
+    const dx = (Math.random() * 2 - 1) * amp, dy = (Math.random() * 2 - 1) * amp;
+    d.ghost.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    d.raf = requestAnimationFrame(tick);
+  };
+  d.raf = requestAnimationFrame(tick);
+}
 function ghostCenter(e) {
   const gw = drag.piece.w * boardW, gh = drag.piece.h * boardW;
   return { x: e.clientX - drag.rx * gw, y: e.clientY - drag.ry * gh };
@@ -992,6 +1030,7 @@ function moveGhost(e) {
 window.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   e.preventDefault();
+  drag.lastX = e.clientX; drag.lastY = e.clientY;
   moveGhost(e);
 }, { passive: false });
 function endDrag(e, cancel) {
@@ -999,6 +1038,7 @@ function endDrag(e, cancel) {
   const d = drag;
   drag = null;
   d.ghost.remove();
+  if (d.badge) { cancelAnimationFrame(d.raf); d.badge.remove(); }
   const br = $('board').getBoundingClientRect();
   const gw = d.piece.w * boardW, gh = d.piece.h * boardW;
   const cx = e.clientX - d.rx * gw, cy = e.clientY - d.ry * gh;
@@ -1131,7 +1171,7 @@ function finish() {
   $('resList').innerHTML = rows.map(r =>
     `<tr><td>${r.name}</td><td class="pt">${Math.round(r.score)}点</td></tr>`
   ).join('');
-  $('nextBtn').hidden = game.stage >= 5;
+  $('nextBtn').hidden = game.stage >= 6;
   imageSaved = false;
   lastResult = { score: total, rank: rankOf(total) };
   show('result');
@@ -1190,7 +1230,7 @@ $('postXBtn').addEventListener('click', () => {
     toast('保存した画像を投稿に添付してね');
   }
 });
-$('nextBtn').addEventListener('click', () => startGame(Math.min(5, game.stage + 1)));
+$('nextBtn').addEventListener('click', () => startGame(Math.min(6, game.stage + 1)));
 $('againBtn').addEventListener('click', () => startGame(game.stage));
 $('toTitleBtn').addEventListener('click', () => { startWander(false); renderStages(); show('title'); });
 

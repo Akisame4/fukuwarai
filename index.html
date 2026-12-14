@@ -130,6 +130,9 @@
   .scorelist td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
   .scorelist td.pt { text-align: right; font-weight: bold; }
   .result-btns { text-align: center; margin-top: 16px; }
+  .share-btns { text-align: center; margin-top: 10px; }
+  .share-btns .btn.x { background: #000; border-color: #000; color: #fff; }
+  .share-note { text-align: center; font-size: 12px; color: #8a7f70; margin-top: 2px; }
 
   /* [TEST] 切り出し確認 */
   .row { display: flex; flex-wrap: wrap; gap: 16px; }
@@ -244,6 +247,11 @@
     <button class="btn" id="againBtn">もう一度</button>
     <button class="btn" id="toTitleBtn">タイトルへ</button>
   </div>
+  <div class="share-btns">
+    <button class="btn" id="saveImgBtn">画像を保存</button>
+    <button class="btn x" id="postXBtn">Xにポスト</button>
+  </div>
+  <div class="share-note">Xには画像が自動で付かないので、先に「画像を保存」して投稿に添付してね</div>
 </section>
 
 <!-- [TEST] 切り出し結果の確認 -->
@@ -289,6 +297,12 @@ const CONFIG = {
     { min: 40, name: '笑える顔' },
     { min: 0,  name: '前衛芸術' },
   ],
+};
+
+// ===== Xへの投稿(URL・ハッシュタグはここだけで変える) =====
+const SHARE = {
+  url: 'https://akisame4.github.io/fukuwarai/',
+  hashtags: ['あそぶす福笑い', 'あそぶす'],   // 「#」は付けない
 };
 
 const STAGES = {
@@ -1117,12 +1131,60 @@ function finish() {
     `<tr><td>${r.name}</td><td class="pt">${Math.round(r.score)}点</td></tr>`
   ).join('');
   $('nextBtn').hidden = game.stage >= 5;
+  imageSaved = false;
   show('result');
   playSE('result');
 }
 $('resSlider').addEventListener('input', (e) => {
   const ov = $('resOverlay');
   if (ov) ov.style.opacity = e.target.value / 100;
+});
+// ===== 完成画像の保存・Xへの投稿 =====
+let imageSaved = false;
+const loadImg = (src) => new Promise((ok, ng) => {
+  const im = new Image();
+  im.onload = () => ok(im);
+  im.onerror = ng;
+  im.src = src;
+});
+// 「あなたの福笑い」(輪郭+置いたパーツ)を PNG にする。ブラウザ内だけで処理する
+async function makeResultPng() {
+  const W = 600, H = Math.round(W * current.base.h);
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fbf7ef';
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(await loadImg(current.base.url), 0, 0, W, H);
+  for (const q of game.placed) {
+    const im = await loadImg(q.piece.url);
+    const w = q.piece.w * W, h = w * im.naturalHeight / im.naturalWidth;
+    ctx.drawImage(im, q.x * W - w / 2, q.y * W - h / 2, w, h);
+  }
+  return new Promise(ok => cv.toBlob(ok, 'image/png'));
+}
+async function saveResultImage() {
+  const blob = await makeResultPng();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fukuwarai-stage${game.stage}.png`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  imageSaved = true;
+}
+$('saveImgBtn').addEventListener('click', () => {
+  saveResultImage().then(() => toast('画像を保存しました'));
+});
+$('postXBtn').addEventListener('click', () => {
+  const q = new URLSearchParams({ url: SHARE.url, hashtags: SHARE.hashtags.join(',') });
+  window.open('https://x.com/intent/post?' + q.toString(), '_blank', 'noopener');
+  if (!imageSaved) {
+    saveResultImage().then(() => toast('画像を保存したよ。投稿に添付してね'));
+  } else {
+    toast('保存した画像を投稿に添付してね');
+  }
 });
 $('nextBtn').addEventListener('click', () => startGame(Math.min(5, game.stage + 1)));
 $('againBtn').addEventListener('click', () => startGame(game.stage));

@@ -307,7 +307,7 @@ const CONFIG = {
 
 // ===== Xへの投稿(URL・ハッシュタグはここだけで変える) =====
 const SHARE = {
-  text: '福笑いで{score}点!「{rank}」になりました',  // {score}=点数、{rank}=称号に置き換わる
+  text: '福笑いステージ{stage}で{score}点!「{rank}」になりました',  // {stage}=ステージ番号、{score}=点数、{rank}=称号に置き換わる
   url: 'https://akisame4.github.io/fukuwarai/',
   hashtags: ['あそぶーす福笑い', 'あそぶーす'],   // 「#」は付けない
 };
@@ -1206,7 +1206,7 @@ function finish() {
   ).join('');
   $('nextBtn').hidden = game.stage >= 6;
   imageSaved = false;
-  lastResult = { score: total, rank: rankOf(total) };
+  lastResult = { stage: game.stage, score: total, rank: rankOf(total) };
   show('result');
   playSE('result');
 }
@@ -1216,7 +1216,7 @@ $('resSlider').addEventListener('input', (e) => {
 });
 // ===== 完成画像の保存・Xへの投稿 =====
 let imageSaved = false;
-let lastResult = { score: 0, rank: '' };
+let lastResult = { stage: 0, score: 0, rank: '' };
 const loadImg = (src) => new Promise((ok, ng) => {
   const im = new Image();
   im.onload = () => ok(im);
@@ -1256,7 +1256,7 @@ $('saveImgBtn').addEventListener('click', () => {
   saveResultImage().then(() => toast('画像を保存しました'));
 });
 $('postXBtn').addEventListener('click', () => {
-  const text = SHARE.text.replace('{score}', lastResult.score).replace('{rank}', lastResult.rank);
+  const text = SHARE.text.replace('{stage}', lastResult.stage).replace('{score}', lastResult.score).replace('{rank}', lastResult.rank);
   const q = new URLSearchParams({ text, url: SHARE.url, hashtags: SHARE.hashtags.join(',') });
   window.open('https://x.com/intent/post?' + q.toString(), '_blank', 'noopener');
   if (!imageSaved) {

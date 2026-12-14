@@ -83,6 +83,7 @@
   /* 盤面と待機エリアの位置・大きさは layout() で決める(横長: 盤面が真ん中で待機エリアは左右 / 縦長: 盤面の下) */
   .field { flex: 1; min-height: 0; position: relative; }
   #board { position: absolute; touch-action: none; }
+  #board.holdstage { z-index: 2; } /* ステージ6: 顔の外にくっついたパーツを待機エリアより手前に */
   #board.plain { border: 2px dashed #c9bfae; background: #fbf9f4; }
   #board .faceLayer { position: absolute; inset: 0; will-change: transform; }
   #board .baseimg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -814,6 +815,7 @@ async function startGame(n) {
   const board = $('board');
   board.innerHTML = '';
   board.classList.toggle('plain', !st.base);
+  board.classList.toggle('holdstage', !!st.holdLimit);
   $('tray').classList.toggle('black', st.black);
   const layer = document.createElement('div'); // 顔と置いたパーツをまとめる層(ステージ5ではこれが動く)
   layer.className = 'faceLayer';
@@ -1000,7 +1002,7 @@ function startHoldTimer(d, limit) {
     if (drag !== d) return;
     const t = (now - t0) / 1000;
     if (t >= limit) {
-      endDrag({ pointerId: d.id, clientX: d.lastX, clientY: d.lastY }, false);
+      endDrag({ pointerId: d.id, clientX: d.lastX, clientY: d.lastY }, false, true);
       toast('時間切れ!');
       return;
     }
@@ -1033,7 +1035,8 @@ window.addEventListener('pointermove', (e) => {
   drag.lastX = e.clientX; drag.lastY = e.clientY;
   moveGhost(e);
 }, { passive: false });
-function endDrag(e, cancel) {
+// stick = 時間切れ(ステージ6)。盤面の外でも待機エリアに戻さず、落ちた場所にくっつける
+function endDrag(e, cancel, stick) {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag;
   drag = null;
@@ -1041,9 +1044,18 @@ function endDrag(e, cancel) {
   if (d.badge) { cancelAnimationFrame(d.raf); d.badge.remove(); }
   const br = $('board').getBoundingClientRect();
   const gw = d.piece.w * boardW, gh = d.piece.h * boardW;
-  const cx = e.clientX - d.rx * gw, cy = e.clientY - d.ry * gh;
+  let cx = e.clientX - d.rx * gw, cy = e.clientY - d.ry * gh;
   const inside = !cancel && cx >= br.left && cx <= br.right && cy >= br.top && cy <= br.bottom;
   if (inside && placePiece(d.piece, (cx - br.left) / br.width - faceOff.x, (cy - br.top) / br.width - faceOff.y)) {
+    d.el.remove();
+  } else if (stick) {
+    // 見えない場所に落ちたら、パーツ全体がゲーム画面に収まるところまで内側へ寄せる
+    const fr = $('field').getBoundingClientRect();
+    const L = Math.max(fr.left, 0), T = Math.max(fr.top, 0);
+    const R = Math.min(fr.right, window.innerWidth), B = Math.min(fr.bottom, window.innerHeight);
+    cx = Math.min(Math.max(cx, L + gw / 2), R - gw / 2);
+    cy = Math.min(Math.max(cy, T + gh / 2), B - gh / 2);
+    placePiece(d.piece, (cx - br.left) / br.width - faceOff.x, (cy - br.top) / br.width - faceOff.y, true);
     d.el.remove();
   } else {
     d.el.style.visibility = '';
@@ -1052,9 +1064,9 @@ function endDrag(e, cancel) {
 window.addEventListener('pointerup', (e) => endDrag(e, false));
 window.addEventListener('pointercancel', (e) => endDrag(e, true));
 
-function placePiece(piece, x, y) {
+function placePiece(piece, x, y, out) {
   const st = STAGES[game.stage];
-  game.placed.push({ piece, x, y });
+  game.placed.push({ piece, x, y, out: !!out });  // out = 顔の外にくっついた(ステージ6)
   playSE('place');
   const layer = $('board').querySelector('.faceLayer');
   if (!st.hide) {
@@ -1121,21 +1133,41 @@ function rankOf(score) {
   return CONFIG.ranks.find(r => score >= r.min).name;
 }
 
+// 「あなたの福笑い」の範囲(顔の幅=1の座標)。顔の外にくっついたパーツ(ステージ6)があればそこまで広げる
+function resultBounds() {
+  const r = { x0: 0, y0: 0, x1: 1, y1: current.base.h };
+  for (const q of game.placed) {
+    if (!q.out) continue;
+    r.x0 = Math.min(r.x0, q.x - q.piece.w / 2); r.x1 = Math.max(r.x1, q.x + q.piece.w / 2);
+    r.y0 = Math.min(r.y0, q.y - q.piece.h / 2); r.y1 = Math.max(r.y1, q.y + q.piece.h / 2);
+  }
+  return r;
+}
+
 function fillFace(box, withParts) {
   box.innerHTML = '';
-  box.style.aspectRatio = `1 / ${current.base.h}`;
+  const r = withParts ? resultBounds() : { x0: 0, y0: 0, x1: 1, y1: current.base.h };
+  const bw = r.x1 - r.x0, bh = r.y1 - r.y0;
+  box.style.aspectRatio = `${bw} / ${bh}`;
+  const pctX = (x) => ((x - r.x0) / bw * 100) + '%';
+  const pctY = (y) => ((y - r.y0) / bh * 100) + '%';
+  // 顔(輪郭・元写真)を置く位置
+  const fitFace = (im) => Object.assign(im.style, {
+    left: pctX(0), top: pctY(0), width: (100 / bw) + '%', height: (current.base.h / bh * 100) + '%',
+  });
   const b = document.createElement('img');
   b.className = 'full';
   b.src = withParts ? current.base.url : current.photoUrl;
+  fitFace(b);
   box.append(b);
   if (withParts) {
     for (const q of game.placed) {
       const im = document.createElement('img');
       im.className = 'placed';
       im.src = q.piece.url;
-      im.style.left = (q.x * 100) + '%';
-      im.style.top = (q.y / current.base.h * 100) + '%';
-      im.style.width = (q.piece.w * 100) + '%';
+      im.style.left = pctX(q.x);
+      im.style.top = pctY(q.y);
+      im.style.width = (q.piece.w / bw * 100) + '%';
       box.append(im);
     }
     // 重ね比較用の元写真
@@ -1144,6 +1176,7 @@ function fillFace(box, withParts) {
     ov.id = 'resOverlay';
     ov.src = current.photoUrl;
     ov.style.opacity = 0;
+    fitFace(ov);
     box.append(ov);
   }
 }
@@ -1192,17 +1225,19 @@ const loadImg = (src) => new Promise((ok, ng) => {
 });
 // 「あなたの福笑い」(輪郭+置いたパーツ)を PNG にする。ブラウザ内だけで処理する
 async function makeResultPng() {
-  const W = 600, H = Math.round(W * current.base.h);
+  const W = 600;  // 顔の幅(px)
+  const r = resultBounds();  // 顔の外にくっついたパーツ(ステージ6)まで入れる
   const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
+  cv.width = Math.round((r.x1 - r.x0) * W); cv.height = Math.round((r.y1 - r.y0) * W);
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#fbf7ef';
-  ctx.fillRect(0, 0, W, H);
-  ctx.drawImage(await loadImg(current.base.url), 0, 0, W, H);
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  const ox = -r.x0 * W, oy = -r.y0 * W;
+  ctx.drawImage(await loadImg(current.base.url), ox, oy, W, Math.round(W * current.base.h));
   for (const q of game.placed) {
     const im = await loadImg(q.piece.url);
     const w = q.piece.w * W, h = w * im.naturalHeight / im.naturalWidth;
-    ctx.drawImage(im, q.x * W - w / 2, q.y * W - h / 2, w, h);
+    ctx.drawImage(im, ox + q.x * W - w / 2, oy + q.y * W - h / 2, w, h);
   }
   return new Promise(ok => cv.toBlob(ok, 'image/png'));
 }

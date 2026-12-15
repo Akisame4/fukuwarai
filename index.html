@@ -846,9 +846,11 @@ const TEASE_MODES = [
   { name: 'normal', weight: 3, speed: [0.7, 1.3], dur: [0.6, 1.2], ease: 4 },   // ふつう
   { name: 'creep',  weight: 2, speed: [0.25, 0.4], dur: [0.8, 1.5], ease: 4 },  // のろのろ
   { name: 'dash',   weight: 3, speed: [2.6, 3.4], dur: [0.3, 0.6], ease: 14 },  // ダッシュ(急に動き出す)
-  { name: 'stop',   weight: 2, speed: [0, 0],     dur: [0.4, 1.2], ease: 0 },   // 急停止(ぴたっと止まる)
+  { name: 'stop',   weight: 2, speed: [0, 0],     dur: [0.15, 0.35], ease: 0 }, // 急停止(ぴたっと止まる。一瞬だけ)
 ];
 const rnd = (a, b) => a + Math.random() * (b - a);
+// ステージ6: つかんでいるパーツから逃げる(距離は顔の幅を1とした値、速さはステージ5の速さに対する倍率)
+const TEASE_FLEE = { range: 0.7, minSpeed: 1.5, maxSpeed: 5, feintRate: 0.35, feintSec: 0.2, feintBoost: 1.3 };
 function pickTeaseMode(prev) {
   // 止まった直後はダッシュで逃げやすくする
   const list = TEASE_MODES.map(m => ({ m, w: m.weight * (prev === 'stop' && m.name === 'dash' ? 3 : 1) * (prev === m.name ? 0.3 : 1) }));
@@ -862,6 +864,47 @@ function startWander(on) {
   const tease = on === 'tease';
   let vx = 0, vy = 0, tx = 0, ty = 0, next = 0, last = performance.now();
   let mode = null, ease = 4;
+  // 逃げる用: つかんでいるパーツの前回位置となめらかにした速さ、逃げている最中か、フェイントの終わり
+  let prevG = null, pvx = 0, pvy = 0, fleeing = false, feintUntil = 0, boost = 1;
+  // つかんでいるパーツが近いとき、逃げる向きと速さを返す(近くないときは null)
+  const fleeTarget = (now, dt) => {
+    if (!drag || !dt) { prevG = null; fleeing = false; return null; }
+    const br = $('board').getBoundingClientRect();
+    const gx = (parseFloat(drag.ghost.style.left) - br.left) / boardW;
+    const gy = (parseFloat(drag.ghost.style.top) - br.top) / boardW;
+    if (prevG) {  // パーツの動く速さ(なめらかにする)
+      const a = Math.min(1, dt * 8);
+      pvx += ((gx - prevG.x) / dt - pvx) * a; pvy += ((gy - prevG.y) / dt - pvy) * a;
+    }
+    prevG = { x: gx, y: gy };
+    const dx = 0.5 + faceOff.x - gx, dy = current.base.h / 2 + faceOff.y - gy;
+    const r = Math.hypot(dx, dy);
+    if (r > TEASE_FLEE.range) { fleeing = false; return null; }
+    if (!fleeing) {  // 近づかれた瞬間: ときどき一瞬止まって油断させる(フェイント)
+      fleeing = true;
+      const feint = Math.random() < TEASE_FLEE.feintRate;
+      feintUntil = feint ? now + TEASE_FLEE.feintSec * 1000 : 0;
+      boost = feint ? TEASE_FLEE.feintBoost : 1;
+    }
+    if (now < feintUntil) return { x: 0, y: 0, ease: 0, freeze: true };
+    // 離れる向き+パーツの動きを横にかわす向き(逆を突く)
+    let ax = r > 1e-4 ? dx / r : Math.random() - 0.5, ay = r > 1e-4 ? dy / r : Math.random() - 0.5;
+    const ps = Math.hypot(pvx, pvy);
+    let ux = ax, uy = ay;
+    if (ps > 0.05) {
+      let sx = -pvy / ps, sy = pvx / ps;
+      if (sx * ax + sy * ay < 0) { sx = -sx; sy = -sy; }
+      ux = ax * 0.6 + sx * 0.8 - pvx / ps * 0.3; uy = ay * 0.6 + sy * 0.8 - pvy / ps * 0.3;
+    }
+    // 壁に追い詰められたら壁に沿って横へすり抜ける
+    const L = WANDER.limit - 0.01;
+    if ((faceOff.x >= L && ux > 0) || (faceOff.x <= -L && ux < 0)) { ux = 0; uy = uy || (Math.random() < 0.5 ? 1 : -1); }
+    if ((faceOff.y >= L && uy > 0) || (faceOff.y <= -L && uy < 0)) { uy = 0; ux = ux || (Math.random() < 0.5 ? 1 : -1); }
+    const n = Math.hypot(ux, uy) || 1;
+    const close = 1 - r / TEASE_FLEE.range;
+    const sp = WANDER.speed * boost * (TEASE_FLEE.minSpeed + (TEASE_FLEE.maxSpeed - TEASE_FLEE.minSpeed) * close);
+    return { x: ux / n * sp, y: uy / n * sp, ease: 10 };
+  };
   const step = (now) => {
     const layer = $('board').querySelector('.faceLayer');
     if (!layer || !game || !game.stage || !STAGES[game.stage].wander || game.done) return;
@@ -878,7 +921,12 @@ function startWander(on) {
       tx = Math.cos(a) * sp; ty = Math.sin(a) * sp;
       next = now + 500 + Math.random() * 900;
     }
-    const k = Math.min(1, dt * ease); // 速度を目標へなじませる(急に曲がらない。ダッシュは速くなじむ)
+    let e = ease;
+    if (tease) {
+      const f = fleeTarget(now, dt);
+      if (f) { tx = f.x; ty = f.y; e = f.ease; if (f.freeze) { vx = 0; vy = 0; } }
+    }
+    const k = Math.min(1, dt * e); // 速度を目標へなじませる(急に曲がらない。ダッシュは速くなじむ)
     vx += (tx - vx) * k; vy += (ty - vy) * k;
     faceOff.x += vx * dt; faceOff.y += vy * dt;
     const L = WANDER.limit;

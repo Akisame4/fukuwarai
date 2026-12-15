@@ -320,7 +320,7 @@ const STAGES = {
   3: { name: 'パーツが全部黒塗り',       desc: '黒塗り+パーツが消える',     base: true,  hide: true,  black: true,  auto: false },
   4: { name: '黒塗り+輪郭が見えなくなる', desc: '黒塗り+輪郭なし+パーツが消える', base: false, hide: true,  black: true,  auto: false },
   5: { name: '顔が動き回る',             desc: '輪郭がランダムに動く',      base: true,  hide: false, black: false, auto: true, wander: true },
-  6: { name: 'つかんでいられるのは10秒', desc: '10秒で手から離れる',        base: true,  hide: false, black: false, auto: true, holdLimit: 10 },
+  6: { name: 'つかんでいられるのは10秒', desc: '10秒で手から離れる+顔が動く',        base: true,  hide: false, black: false, auto: true, holdLimit: 10, wander: 'tease' },
 };
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // [TEST] ?debug を付けると正解表示などが出る
@@ -836,24 +836,49 @@ async function startGame(n) {
   layout();
 }
 
-// ステージ5: 顔の層を、向きと速さを変えながら滑らかに動かす
+// ステージ5・6: 顔の層を、向きと速さを変えながら滑らかに動かす
+// ステージ6(wander: 'tease')は緩急をつけて、おちょくるように動く
 let faceOff = { x: 0, y: 0 };   // 顔の層のずれ(顔の幅を1とした座標)
 let wanderRaf = 0;
 const WANDER = { limit: 0.22, speed: 0.35 };
+// ステージ6の動き方(speed はステージ5の速さに対する倍率、dur は続く秒数、ease は速さのなじみ具合)
+const TEASE_MODES = [
+  { name: 'normal', weight: 3, speed: [0.7, 1.3], dur: [0.6, 1.2], ease: 4 },   // ふつう
+  { name: 'creep',  weight: 2, speed: [0.25, 0.4], dur: [0.8, 1.5], ease: 4 },  // のろのろ
+  { name: 'dash',   weight: 3, speed: [2.6, 3.4], dur: [0.3, 0.6], ease: 14 },  // ダッシュ(急に動き出す)
+  { name: 'stop',   weight: 2, speed: [0, 0],     dur: [0.4, 1.2], ease: 0 },   // 急停止(ぴたっと止まる)
+];
+const rnd = (a, b) => a + Math.random() * (b - a);
+function pickTeaseMode(prev) {
+  // 止まった直後はダッシュで逃げやすくする
+  const list = TEASE_MODES.map(m => ({ m, w: m.weight * (prev === 'stop' && m.name === 'dash' ? 3 : 1) * (prev === m.name ? 0.3 : 1) }));
+  let r = Math.random() * list.reduce((a, x) => a + x.w, 0);
+  for (const x of list) { if ((r -= x.w) <= 0) return x.m; }
+  return list[0].m;
+}
 function startWander(on) {
   cancelAnimationFrame(wanderRaf);
   if (!on) return;
+  const tease = on === 'tease';
   let vx = 0, vy = 0, tx = 0, ty = 0, next = 0, last = performance.now();
+  let mode = null, ease = 4;
   const step = (now) => {
     const layer = $('board').querySelector('.faceLayer');
     if (!layer || !game || !game.stage || !STAGES[game.stage].wander || game.done) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (now >= next) {
+    if (now >= next && tease) {
+      mode = pickTeaseMode(mode && mode.name);
+      const a = Math.random() * Math.PI * 2, sp = WANDER.speed * rnd(...mode.speed);
+      tx = Math.cos(a) * sp; ty = Math.sin(a) * sp;
+      ease = mode.ease;
+      if (mode.name === 'stop') { vx = 0; vy = 0; }  // ぴたっと止まる
+      next = now + rnd(...mode.dur) * 1000;
+    } else if (now >= next) {
       const a = Math.random() * Math.PI * 2, sp = WANDER.speed * (0.5 + Math.random());
       tx = Math.cos(a) * sp; ty = Math.sin(a) * sp;
       next = now + 500 + Math.random() * 900;
     }
-    const k = Math.min(1, dt * 4); // 速度を目標へなじませる(急に曲がらない)
+    const k = Math.min(1, dt * ease); // 速度を目標へなじませる(急に曲がらない。ダッシュは速くなじむ)
     vx += (tx - vx) * k; vy += (ty - vy) * k;
     faceOff.x += vx * dt; faceOff.y += vy * dt;
     const L = WANDER.limit;

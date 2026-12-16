@@ -314,13 +314,14 @@ const SHARE = {
   hashtags: ['あそぶーす福笑い', 'あそぶーす'],   // 「#」は付けない
 };
 
+// ステージ名は 2026-12-16 秋雨が決定。画面には「ステージ{番号}「{name}」」の形で出し、desc でルールを補う
 const STAGES = {
-  1: { name: 'シンプル',                 desc: '置いたら固定',              base: true,  hide: false, black: false, auto: true },
-  2: { name: '置いたら見えなくなる',     desc: '置いたパーツが消える',      base: true,  hide: true,  black: false, auto: false },
-  3: { name: 'パーツが全部黒塗り',       desc: '黒塗り+パーツが消える',     base: true,  hide: true,  black: true,  auto: false },
-  4: { name: '黒塗り+輪郭が見えなくなる', desc: '黒塗り+輪郭なし+パーツが消える', base: false, hide: true,  black: true,  auto: false },
-  5: { name: '顔が動き回る',             desc: '輪郭がランダムに動く',      base: true,  hide: false, black: false, auto: true, wander: true },
-  6: { name: 'つかんでいられるのは10秒', desc: '10秒で手から離れる+顔が動く',        base: true,  hide: false, black: false, auto: true, holdLimit: 10, wander: 'tease' },
+  1: { name: '福笑いはじめ',   desc: '置いたら固定',              base: true,  hide: false, black: false, auto: true },
+  2: { name: 'うろおぼえ',    desc: '置いたパーツが消える',      base: true,  hide: true,  black: false, auto: false },
+  3: { name: 'まっくろけ',    desc: '黒塗り+パーツが消える',     base: true,  hide: true,  black: true,  auto: false },
+  4: { name: 'のっぺらぼう',   desc: '黒塗り+輪郭なし+パーツが消える', base: false, hide: true,  black: true,  auto: false },
+  5: { name: 'ちどりあし',    desc: '輪郭がランダムに動く',      base: true,  hide: false, black: false, auto: true, wander: true },
+  6: { name: 'へべれけ',     desc: '5秒で手から離れる+顔が動く',        base: true,  hide: false, black: false, auto: true, holdLimit: 5, wander: 'tease' },
 };
 
 const DEBUG = new URLSearchParams(location.search).has('debug'); // [TEST] ?debug を付けると正解表示などが出る
@@ -1102,7 +1103,7 @@ function startHoldTimer(d, limit) {
     }
     const left = Math.ceil(limit - t);
     badge.textContent = left;
-    badge.classList.toggle('hurry', left <= 3);
+    badge.classList.toggle('hurry', left <= 2);  // 残り2秒から赤くする
     const c = { x: parseFloat(d.ghost.style.left), y: parseFloat(d.ghost.style.top) };
     badge.style.left = c.x + 'px';
     badge.style.top = (c.y - d.piece.h * boardW / 2 - 6) + 'px';

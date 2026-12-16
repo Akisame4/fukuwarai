@@ -850,7 +850,7 @@ const TEASE_MODES = [
 ];
 const rnd = (a, b) => a + Math.random() * (b - a);
 // ステージ6: つかんでいるパーツから逃げる(距離は顔の幅を1とした値、速さはステージ5の速さに対する倍率)
-const TEASE_FLEE = { range: 0.7, minSpeed: 1.5, maxSpeed: 5, feintRate: 0.35, feintSec: 0.2, feintBoost: 1.3 };
+const TEASE_FLEE = { range: 0.7, minSpeed: 1.5, maxSpeed: 5, feintRate: 0.35, feintSec: 0.2, feintBoost: 1.3, edge: 0.05 };
 function pickTeaseMode(prev) {
   // 止まった直後はダッシュで逃げやすくする
   const list = TEASE_MODES.map(m => ({ m, w: m.weight * (prev === 'stop' && m.name === 'dash' ? 3 : 1) * (prev === m.name ? 0.3 : 1) }));
@@ -866,9 +866,11 @@ function startWander(on) {
   let mode = null, ease = 4;
   // 逃げる用: つかんでいるパーツの前回位置となめらかにした速さ、逃げている最中か、フェイントの終わり
   let prevG = null, pvx = 0, pvy = 0, fleeing = false, feintUntil = 0, boost = 1;
+  // 端・四隅で使う: 壁に沿って進む向き(決めたら壁を離れるまで保つ。0 = 決めていない)
+  let slideX = 0, slideY = 0;
   // つかんでいるパーツが近いとき、逃げる向きと速さを返す(近くないときは null)
   const fleeTarget = (now, dt) => {
-    if (!drag || !dt) { prevG = null; fleeing = false; return null; }
+    if (!drag || !dt) { prevG = null; fleeing = false; slideX = slideY = 0; return null; }
     const br = $('board').getBoundingClientRect();
     const gx = (parseFloat(drag.ghost.style.left) - br.left) / boardW;
     const gy = (parseFloat(drag.ghost.style.top) - br.top) / boardW;
@@ -896,10 +898,27 @@ function startWander(on) {
       if (sx * ax + sy * ay < 0) { sx = -sx; sy = -sy; }
       ux = ax * 0.6 + sx * 0.8 - pvx / ps * 0.3; uy = ay * 0.6 + sy * 0.8 - pvy / ps * 0.3;
     }
-    // 壁に追い詰められたら壁に沿って横へすり抜ける
-    const L = WANDER.limit - 0.01;
-    if ((faceOff.x >= L && ux > 0) || (faceOff.x <= -L && ux < 0)) { ux = 0; uy = uy || (Math.random() < 0.5 ? 1 : -1); }
-    if ((faceOff.y >= L && uy > 0) || (faceOff.y <= -L && uy < 0)) { uy = 0; ux = ux || (Math.random() < 0.5 ? 1 : -1); }
+    // 端・四隅に追い詰められても張りつかない(12-16 秋雨の指示)
+    // wx, wy = 近くにある壁(1 / -1。近くなければ 0)
+    const L = WANDER.limit, EM = TEASE_FLEE.edge;
+    const wx = faceOff.x >= L - EM ? 1 : faceOff.x <= -L + EM ? -1 : 0;
+    const wy = faceOff.y >= L - EM ? 1 : faceOff.y <= -L + EM ? -1 : 0;
+    const intoX = wx && ux * wx > 0, intoY = wy && uy * wy > 0;
+    if (wx && wy && (intoX || intoY)) {
+      // 四隅: 2本の壁のどちらかに沿って角から出る。パーツから離れられるほうを選び、出きるまで向きを変えない
+      if (slideX !== -wx && slideY !== -wy) {
+        if (-wx * ax >= -wy * ay) { slideX = -wx; slideY = 0; } else { slideY = -wy; slideX = 0; }
+      }
+      ux = slideX; uy = slideY;
+    } else if (intoX) {
+      // 左右の端: 壁に沿って上下へすり抜け、少し内側へも戻る
+      if (!slideY) slideY = Math.abs(uy) > 0.2 ? Math.sign(uy) : (faceOff.y > 0 ? -1 : 1);
+      slideX = 0; ux = -wx * 0.25; uy = slideY;
+    } else if (intoY) {
+      // 上下の端: 壁に沿って左右へすり抜け、少し内側へも戻る
+      if (!slideX) slideX = Math.abs(ux) > 0.2 ? Math.sign(ux) : (faceOff.x > 0 ? -1 : 1);
+      slideY = 0; uy = -wy * 0.25; ux = slideX;
+    } else { slideX = slideY = 0; }
     const n = Math.hypot(ux, uy) || 1;
     const close = 1 - r / TEASE_FLEE.range;
     const sp = WANDER.speed * boost * (TEASE_FLEE.minSpeed + (TEASE_FLEE.maxSpeed - TEASE_FLEE.minSpeed) * close);
